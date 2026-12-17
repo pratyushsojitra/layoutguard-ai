@@ -1,0 +1,39 @@
+{
+  "name": "@layoutguard/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@layoutguard/browser": "workspace:*",
+    "@layoutguard/config": "workspace:*",
+    "@layoutguard/contracts": "workspace:*",
+    "@layoutguard/db": "workspace:*",
+    "@layoutguard/security": "workspace:*",
+    "argon2": "0.41.1",
+    "cookie-parser": "1.4.7",
+    "cors": "2.8.5",
+    "express": "5.1.0",
+    "nodemailer": "6.10.0",
+    "pg": "8.14.1",
+    "pino": "9.6.0",
+    "pino-http": "10.4.0",
+    "zod": "3.24.2"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "1.4.8",
+    "@types/cors": "2.8.17",
+    "@types/express": "5.0.0",
+    "@types/nodemailer": "6.4.17",
+    "@types/pg": "8.11.11",
+    "@types/supertest": "6.0.3",
+    "supertest": "7.1.0"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "@layoutguard/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@layoutguard/ai": "workspace:*",
+    "@layoutguard/browser": "workspace:*",
+    "@layoutguard/config": "workspace:*",
+    "@layoutguard/contracts": "workspace:*",
+    "@layoutguard/db": "workspace:*",
+    "@layoutguard/diff": "workspace:*",
+    "@layoutguard/security": "workspace:*",
+    "nodemailer": "6.10.0",
+    "pg": "8.14.1",
+    "pino": "9.6.0"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "6.4.17",
+    "@types/pg": "8.11.11"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  api.{$APP_DOMAIN:example.com} {
+    request_body {
+      max_size 128KB
+    }
+    reverse_proxy api:3001
+  }
+
+  app.{$APP_DOMAIN:example.com} {
+    root * /srv/dashboard
+    encode gzip zstd
+    try_files {path} /index.html
+    file_server
+  }
+}
