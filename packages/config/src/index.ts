@@ -1,3 +1,4 @@
+import { hkdfSync } from 'node:crypto';
 import { z } from 'zod';
 
 const booleanStringSchema = z
@@ -33,8 +34,13 @@ export const envSchema = z
 
     SESSION_HASH_PEPPER: z.string().min(32),
     CHANNEL_ENCRYPTION_KEY_V1: base64Bytes32Schema,
+    ADMIN_API_TOKEN: z.string().min(32).optional(),
+    ADMIN_IP_ALLOWLIST: z.string().optional(),
+    METRICS_TOKEN: z.string().min(32).optional(),
+    METRICS_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+    ALLOW_LOCAL_ARTIFACTS: booleanStringSchema.default('false'),
 
-    EMAIL_PROVIDER: z.enum(['console', 'smtp', 'resend']).default('smtp'),
+    EMAIL_PROVIDER: z.enum(['console', 'smtp', 'resend']).default('console'),
     SMTP_HOST: z.string().min(1).default('localhost'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     EMAIL_API_KEY: z.string().optional(),
@@ -42,10 +48,15 @@ export const envSchema = z
 
     ARTIFACT_STORE: z.enum(['local', 'r2']).default('local'),
     ARTIFACT_LOCAL_DIR: z.string().min(1).default('./.data/artifacts'),
+    R2_ENDPOINT: z.string().optional(),
     R2_ACCOUNT_ID: z.string().optional(),
     R2_BUCKET: z.string().optional(),
     R2_ACCESS_KEY_ID: z.string().optional(),
     R2_SECRET_ACCESS_KEY: z.string().optional(),
+
+    WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
+    WORKER_MAX_RSS_MB: z.coerce.number().int().min(256).max(16384).default(1536),
+    TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
 
     VISION_PROVIDER: z.enum(['mock', 'gemini', 'openai']).default('mock'),
     VISION_MODEL: z.string().min(1).default('gemini-2.5-flash'),
@@ -88,6 +99,57 @@ export const envSchema = z
           message: 'Origins must use https:// in production',
         });
       }
+      if (!env.ADMIN_API_TOKEN) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ADMIN_API_TOKEN'],
+          message: 'ADMIN_API_TOKEN is required in production',
+        });
+      }
+      if (env.VISION_PROVIDER === 'mock') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['VISION_PROVIDER'],
+          message: 'VISION_PROVIDER=mock is forbidden in production',
+        });
+      }
+      if (env.EMAIL_PROVIDER === 'console') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['EMAIL_PROVIDER'],
+          message: 'EMAIL_PROVIDER=console is forbidden in production',
+        });
+      }
+      if (env.ARTIFACT_STORE === 'local' && !env.ALLOW_LOCAL_ARTIFACTS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ARTIFACT_STORE'],
+          message: 'ARTIFACT_STORE=local is forbidden in production unless ALLOW_LOCAL_ARTIFACTS=true',
+        });
+      }
+      if (
+        env.SESSION_HASH_PEPPER.includes('replace_with') ||
+        env.CHANNEL_ENCRYPTION_KEY_V1 === 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' ||
+        (env.ADMIN_API_TOKEN && env.ADMIN_API_TOKEN.includes('replace_with'))
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SESSION_HASH_PEPPER'],
+          message: 'Placeholder or low-entropy secrets are forbidden in production',
+        });
+      }
+    }
+
+    if (
+      env.ADMIN_API_TOKEN &&
+      (env.ADMIN_API_TOKEN === env.SESSION_HASH_PEPPER ||
+        env.ADMIN_API_TOKEN === env.CHANNEL_ENCRYPTION_KEY_V1)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ADMIN_API_TOKEN'],
+        message: 'ADMIN_API_TOKEN must not equal SESSION_HASH_PEPPER or CHANNEL_ENCRYPTION_KEY_V1',
+      });
     }
 
     if (env.EMAIL_PROVIDER === 'resend' && !env.EMAIL_API_KEY) {
@@ -132,4 +194,13 @@ export function loadEnv(raw: Record<string, string | undefined> = process.env): 
     throw new Error(`Invalid environment configuration: ${details}`);
   }
   return parsed.data;
+}
+
+export function deriveSubkey(
+  masterSecret: string,
+  purpose: 'session_pepper' | 'csrf' | 'admin',
+): Buffer {
+  return Buffer.from(
+    hkdfSync('sha256', Buffer.from(masterSecret, 'utf8'), Buffer.alloc(0), Buffer.from(`layoutguard:${purpose}`, 'utf8'), 32),
+  );
 }

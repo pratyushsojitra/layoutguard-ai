@@ -5,7 +5,7 @@ import type { AppEnv } from '@layoutguard/config';
 import { createWorkspaceSchema, memberRoleSchema } from '@layoutguard/contracts';
 import { withTenant, withUser } from '@layoutguard/db';
 import { requireAuth } from '../middleware/auth.js';
-import { validateBody } from '../middleware/security.js';
+import { validateBody, validateUuidParams } from '../middleware/security.js';
 
 const updateWorkspaceSchema = z
   .object({
@@ -16,6 +16,13 @@ const updateWorkspaceSchema = z
 
 const updateRoleSchema = z
   .object({
+    role: memberRoleSchema,
+  })
+  .strict();
+
+const addMemberSchema = z
+  .object({
+    email: z.string().trim().email(),
     role: memberRoleSchema,
   })
   .strict();
@@ -62,7 +69,7 @@ export function createWorkspacesRouter(pool: Pool, env: AppEnv): Router {
     }
   });
 
-  router.get('/:wid', async (req, res) => {
+  router.get('/:wid', validateUuidParams('wid'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const auth = req.auth!;
     const row = await withTenant(pool, auth.userId, wid, async (client) => {
@@ -81,7 +88,7 @@ export function createWorkspacesRouter(pool: Pool, env: AppEnv): Router {
     res.json({ data: row, requestId: req.id });
   });
 
-  router.patch('/:wid', validateBody(updateWorkspaceSchema), async (req, res) => {
+  router.patch('/:wid', validateUuidParams('wid'), validateBody(updateWorkspaceSchema), async (req, res) => {
     const wid = req.params.wid ?? '';
     const auth = req.auth!;
     const { name, timezone } = req.body as { name?: string; timezone?: string };
@@ -107,7 +114,7 @@ export function createWorkspacesRouter(pool: Pool, env: AppEnv): Router {
     res.json({ data: updated, requestId: req.id });
   });
 
-  router.get('/:wid/members', async (req, res) => {
+  router.get('/:wid/members', validateUuidParams('wid'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const auth = req.auth!;
     const rows = await withTenant(pool, auth.userId, wid, async (client) => {
@@ -120,7 +127,48 @@ export function createWorkspacesRouter(pool: Pool, env: AppEnv): Router {
     res.json({ data: rows, requestId: req.id });
   });
 
-  router.patch('/:wid/members/:uid', validateBody(updateRoleSchema), async (req, res) => {
+  router.post('/:wid/members', validateUuidParams('wid'), validateBody(addMemberSchema), async (req, res) => {
+    const wid = req.params.wid ?? '';
+    const auth = req.auth!;
+    const { email, role } = req.body as { email: string; role: 'owner' | 'admin' | 'member' };
+
+    try {
+      const added = await withTenant(pool, auth.userId, wid, async (client) => {
+        const r = await client.query<{
+          user_id: string;
+          email: string;
+          display_name: string;
+          role: 'owner' | 'admin' | 'member';
+        }>(
+          'SELECT user_id, email, display_name, role FROM app.add_workspace_member_by_email($1, $2, $3::app.member_role)',
+          [wid, email, role],
+        );
+        return r.rows[0] ?? null;
+      });
+      res.status(201).json({ data: added, requestId: req.id });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('USER_NOT_FOUND_OR_UNVERIFIED')) {
+        res.status(404).json({
+          error: {
+            code: 'user_not_found',
+            message: 'No active verified user found with that email.',
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+      if (msg.includes('FORBIDDEN') || msg.includes('ONLY_OWNER_CAN_ASSIGN_OWNER')) {
+        res.status(403).json({
+          error: { code: 'forbidden', message: msg, requestId: req.id },
+        });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  router.patch('/:wid/members/:uid', validateUuidParams('wid', 'uid'), validateBody(updateRoleSchema), async (req, res) => {
     const wid = req.params.wid ?? '';
     const uid = req.params.uid ?? '';
     const auth = req.auth!;
@@ -132,7 +180,7 @@ export function createWorkspacesRouter(pool: Pool, env: AppEnv): Router {
     res.json({ data: { updated: true }, requestId: req.id });
   });
 
-  router.delete('/:wid/members/:uid', async (req, res) => {
+  router.delete('/:wid/members/:uid', validateUuidParams('wid', 'uid'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const uid = req.params.uid ?? '';
     const auth = req.auth!;

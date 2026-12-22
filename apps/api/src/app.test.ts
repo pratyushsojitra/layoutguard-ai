@@ -26,6 +26,9 @@ function createFakePools() {
   const expectedCsrf = hmacSha256Base64Url(testEnv.SESSION_HASH_PEPPER, rawToken);
 
   const query = vi.fn(async (sql: string) => {
+    if (sql.includes('app.rate_limit_buckets')) {
+      return { rows: [], rowCount: 1 };
+    }
     if (sql.includes('app.auth_lookup_session')) {
       return {
         rows: [

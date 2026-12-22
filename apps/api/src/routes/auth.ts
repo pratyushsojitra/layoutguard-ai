@@ -12,7 +12,7 @@ import {
 } from '@layoutguard/contracts';
 import { withUser } from '@layoutguard/db';
 import { hmacSha256Base64Url, randomToken, sha256Buffer } from '@layoutguard/security';
-import { rateLimitMiddleware, TokenBucketLimiter } from '../lib/rateLimit.js';
+import { postgresRateLimitMiddleware, PostgresTokenBucketLimiter } from '../lib/rateLimit.js';
 import { escapeHtml, type EmailSender } from '../lib/mailer.js';
 import { validateBody } from '../middleware/security.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -55,13 +55,13 @@ function safeStateEqual(a: string, b: string): boolean {
 
 export function createAuthRouter(pool: Pool, env: AppEnv, mailer: EmailSender): Router {
   const router = Router();
-  const signupLimiter = new TokenBucketLimiter(5, 5 / 3600);
-  const loginLimiter = new TokenBucketLimiter(10, 10 / 900);
-  const forgotLimiter = new TokenBucketLimiter(5, 5 / 3600);
+  const signupLimiter = new PostgresTokenBucketLimiter(pool, 5, 5 / 3600);
+  const loginLimiter = new PostgresTokenBucketLimiter(pool, 10, 10 / 900);
+  const forgotLimiter = new PostgresTokenBucketLimiter(pool, 5, 5 / 3600);
 
   router.post(
     '/signup',
-    rateLimitMiddleware(signupLimiter, (req) => `signup:${req.ip ?? 'unknown'}`),
+    postgresRateLimitMiddleware(signupLimiter, (req) => `signup:${req.ip ?? 'unknown'}`, { failClosed: true }),
     validateBody(signupSchema),
     async (req, res) => {
       const { email, password, displayName } = req.body as {
@@ -131,7 +131,7 @@ export function createAuthRouter(pool: Pool, env: AppEnv, mailer: EmailSender): 
 
   router.post(
     '/login',
-    rateLimitMiddleware(loginLimiter, (req) => {
+    postgresRateLimitMiddleware(loginLimiter, (req) => {
       const body = req.body as { email?: string } | undefined;
       return `login:${req.ip ?? 'unknown'}:${(body?.email ?? '').toLowerCase()}`;
     }),
@@ -217,7 +217,17 @@ export function createAuthRouter(pool: Pool, env: AppEnv, mailer: EmailSender): 
 
   router.post(
     '/password/forgot',
-    rateLimitMiddleware(forgotLimiter, (req) => `forgot:${req.ip ?? 'unknown'}`),
+    postgresRateLimitMiddleware(
+      forgotLimiter,
+      (req) => {
+        const email =
+          typeof (req.body as { email?: unknown })?.email === 'string'
+            ? (req.body as { email: string }).email.trim().toLowerCase()
+            : 'unknown';
+        return [`forgot:ip:${req.ip ?? 'unknown'}`, `forgot:email:${email}`];
+      },
+      { failClosed: true },
+    ),
     validateBody(forgotPasswordSchema),
     async (req, res) => {
       const { email } = req.body as { email: string };

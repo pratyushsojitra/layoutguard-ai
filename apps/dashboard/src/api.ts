@@ -50,6 +50,7 @@ export interface ProjectItem {
   id: string;
   name: string;
   site_origin: string;
+  ignore_hosts?: string[];
   created_at: string;
 }
 
@@ -59,6 +60,9 @@ export interface PageItem {
   url: string;
   label: string | null;
   enabled: boolean;
+  schedule_cron?: string | null;
+  wait_for_selector?: string | null;
+  wait_ms?: number | null;
   threshold_pct: string;
   mask_selectors?: string[];
 }
@@ -141,6 +145,14 @@ export class ApiClient {
 
   artifactUrl(workspaceId: string, runId: string, viewport: 'desktop' | 'mobile', kind: 'baseline' | 'current' | 'diff'): string {
     return `${this.baseUrl}/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(runId)}/${viewport}/${kind}`;
+  }
+
+  publicAuditPreviewUrl(token: string, viewport: 'desktop' | 'mobile'): string {
+    return `${this.baseUrl}/v1/public-audits/${encodeURIComponent(token)}/preview/${viewport}`;
+  }
+
+  billingInvoicePdfUrl(workspaceId: string, invoiceId: string): string {
+    return `${this.baseUrl}/v1/workspaces/${encodeURIComponent(workspaceId)}/billing/invoices/${encodeURIComponent(invoiceId)}/pdf`;
   }
 
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -8,6 +8,26 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: layoutguard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL_ADMIN: postgres://postgres:ci_postgres_password@localhost:5432/layoutguard
+      DATABASE_URL_MIGRATOR: postgres://ra_migrator:ci_mig_password@localhost:5432/layoutguard
+      DATABASE_URL_API: postgres://ra_dashboard:ci_api_password@localhost:5432/layoutguard
+      DATABASE_URL_WORKER: postgres://ra_worker:ci_worker_password@localhost:5432/layoutguard
+      DATABASE_URL_PUBLIC_AUDIT: postgres://ra_public_audit:ci_pub_password@localhost:5432/layoutguard
     steps:
       - uses: actions/checkout@v4
 
@@ -32,8 +52,28 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Unit tests
-        run: pnpm test
+      - name: Check no Docker references
+        run: |
+          if grep -rn "docker compose" README.md AGENTS.md docs/ scripts/ apps/ packages/ 2>/dev/null; then
+            echo "Forbidden docker compose reference found"
+            exit 1
+          fi
+
+      - name: Setup DB & run SQL security tests
+        run: |
+          pnpm db:setup
+          pnpm db:test
+
+      - name: Unit tests (with coverage summary)
+        run: pnpm test -- --coverage
+
+      - name: Real-DB Integration tests
+        run: pnpm test:integration
+
+      - name: Install Playwright Chromium & run browser tests
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm --filter @layoutguard/browser test
 
       - name: Audit dependencies
         run: pnpm audit --audit-level=high

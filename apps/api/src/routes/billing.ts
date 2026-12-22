@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Router, type Request } from 'express';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -7,6 +7,57 @@ import { withTenant } from '@layoutguard/db';
 import { getPlanLimits, PLAN_CATALOG, type PaidPlanKey } from '../lib/plans.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody, validateUuidParams } from '../middleware/security.js';
+
+export interface InvoicePdfData {
+  invoice_number: string;
+  workspace_name: string;
+  gstin: string | null;
+  plan: string;
+  subtotal_paise: number;
+  gst_paise: number;
+  total_paise: number;
+  currency: string;
+  issued_at: string;
+}
+
+export function buildInvoicePdfBuffer(inv: InvoicePdfData): Buffer {
+  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const lines = [
+    `LayoutGuard AI - Tax Invoice`,
+    `Invoice Number: ${inv.invoice_number}`,
+    `Issued At: ${inv.issued_at}`,
+    `Workspace: ${inv.workspace_name}`,
+    `Customer GSTIN: ${inv.gstin ?? 'Unregistered'}`,
+    `Plan: ${inv.plan.toUpperCase()}`,
+    `Subtotal: ${(inv.subtotal_paise / 100).toFixed(2)} ${inv.currency}`,
+    `GST (18%): ${(inv.gst_paise / 100).toFixed(2)} ${inv.currency}`,
+    `Total Paid: ${(inv.total_paise / 100).toFixed(2)} ${inv.currency}`,
+  ];
+  const textOps = lines
+    .map((line, i) => `BT /F1 12 Tf 50 ${740 - i * 24} Td (${esc(line)}) Tj ET`)
+    .join('\n');
+  const stream = Buffer.from(textOps, 'utf8');
+  const objects = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj',
+    `4 0 obj << /Length ${stream.length} >> stream\n${textOps}\nendstream endobj`,
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += `${obj}\n`;
+  }
+  const xrefPos = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) {
+    pdf += `${String(off).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
+}
 
 const createOrderSchema = z
   .object({
@@ -194,8 +245,8 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
 
       const upgraded = await withTenant(pool, auth.userId, wid, async (client) => {
         const r = await client.query<{ workspace_id: string; plan: string }>(
-          'SELECT workspace_id, plan FROM app.billing_mark_order_paid($1, $2)',
-          [razorpayOrderId, razorpayPaymentId],
+          'SELECT workspace_id, plan FROM app.billing_mark_order_paid($1, $2, $3::uuid, NULL, NULL)',
+          [razorpayOrderId, razorpayPaymentId, wid],
         );
         return r.rows[0] ?? null;
       });
@@ -208,6 +259,152 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
       }
 
       res.json({ data: { upgraded: true, plan: upgraded.plan }, requestId: req.id });
+    },
+  );
+
+  router.get(
+    '/v1/workspaces/:wid/billing/history',
+    requireAuth(pool, env),
+    validateUuidParams('wid'),
+    async (req, res) => {
+      const wid = req.params.wid ?? '';
+      const auth = req.auth!;
+      const history = await withTenant(pool, auth.userId, wid, async (client) => {
+        const invoices = await client.query(
+          `SELECT id, invoice_number, gstin, plan, subtotal_paise, gst_paise, total_paise, currency, issued_at
+           FROM app.billing_invoices WHERE workspace_id = $1 ORDER BY issued_at DESC LIMIT 50`,
+          [wid],
+        );
+        const subscriptions = await client.query(
+          `SELECT id, razorpay_subscription_id, plan, status, current_start, current_end, created_at
+           FROM app.billing_subscriptions WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 10`,
+          [wid],
+        );
+        return { invoices: invoices.rows, subscriptions: subscriptions.rows };
+      });
+      res.json({ data: history, requestId: req.id });
+    },
+  );
+
+  router.get(
+    '/v1/workspaces/:wid/billing/invoices/:invoiceId/pdf',
+    requireAuth(pool, env),
+    validateUuidParams('wid', 'invoiceId'),
+    async (req, res) => {
+      const wid = req.params.wid ?? '';
+      const invoiceId = req.params.invoiceId ?? '';
+      const auth = req.auth!;
+      const row = await withTenant(pool, auth.userId, wid, async (client) => {
+        const r = await client.query<InvoicePdfData>(
+          `SELECT i.invoice_number, w.name AS workspace_name, i.gstin, i.plan,
+                  i.subtotal_paise, i.gst_paise, i.total_paise, i.currency, i.issued_at::text
+           FROM app.billing_invoices i
+           JOIN app.workspaces w ON w.id = i.workspace_id
+           WHERE i.id = $1 AND i.workspace_id = $2`,
+          [invoiceId, wid],
+        );
+        return r.rows[0] ?? null;
+      });
+      if (!row) {
+        res.status(404).json({ error: { code: 'not_found', message: 'Invoice not found', requestId: req.id } });
+        return;
+      }
+      const pdf = buildInvoicePdfBuffer(row);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${row.invoice_number}.pdf"`);
+      res.send(pdf);
+    },
+  );
+
+  router.post(
+    '/v1/workspaces/:wid/billing/subscribe',
+    requireAuth(pool, env),
+    validateUuidParams('wid'),
+    validateBody(createOrderSchema),
+    async (req, res) => {
+      const wid = req.params.wid ?? '';
+      const auth = req.auth!;
+      const { plan } = req.body as { plan: PaidPlanKey };
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+        res.status(503).json({
+          error: { code: 'billing_unconfigured', message: 'Razorpay credentials are not configured.', requestId: req.id },
+        });
+        return;
+      }
+      const planIdMap: Record<PaidPlanKey, string | undefined> = {
+        solo: process.env.RAZORPAY_PLAN_SOLO,
+        agency: process.env.RAZORPAY_PLAN_AGENCY,
+        team: process.env.RAZORPAY_PLAN_TEAM,
+      };
+      const razorpayPlanId = planIdMap[plan];
+      if (!razorpayPlanId) {
+        res.status(503).json({
+          error: { code: 'billing_plan_unconfigured', message: `RAZORPAY_PLAN_${plan.toUpperCase()} is not set.`, requestId: req.id },
+        });
+        return;
+      }
+
+      const authHeader = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
+      const rzpRes = await fetch('https://api.razorpay.com/v1/subscriptions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          plan_id: razorpayPlanId,
+          total_count: 120,
+          customer_notify: 1,
+          notes: { workspaceId: wid, plan },
+        }),
+      });
+      if (!rzpRes.ok) {
+        res.status(502).json({
+          error: { code: 'razorpay_error', message: 'Failed to create Razorpay subscription.', requestId: req.id },
+        });
+        return;
+      }
+      const subData = (await rzpRes.json()) as { id: string; short_url?: string };
+      await withTenant(pool, auth.userId, wid, async (client) => {
+        await client.query(
+          `INSERT INTO app.billing_subscriptions (workspace_id, razorpay_subscription_id, plan, status)
+           VALUES ($1, $2, $3, 'created')
+           ON CONFLICT (razorpay_subscription_id) DO NOTHING`,
+          [wid, subData.id, plan],
+        );
+      });
+      res.json({
+        data: { subscriptionId: subData.id, shortUrl: subData.short_url ?? null, keyId: env.RAZORPAY_KEY_ID },
+        requestId: req.id,
+      });
+    },
+  );
+
+  router.post(
+    '/v1/workspaces/:wid/billing/profile',
+    requireAuth(pool, env),
+    validateUuidParams('wid'),
+    validateBody(
+      z.object({
+        gstin: z
+          .string()
+          .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/)
+          .nullable()
+          .optional(),
+        billingState: z.string().trim().min(2).max(64),
+      }).strict(),
+    ),
+    async (req, res) => {
+      const wid = req.params.wid ?? '';
+      const auth = req.auth!;
+      const body = req.body as { gstin?: string | null; billingState: string };
+      await withTenant(pool, auth.userId, wid, async (client) => {
+        await client.query(
+          `UPDATE app.workspaces SET gstin = COALESCE($2, gstin), billing_state = $3 WHERE id = $1`,
+          [wid, body.gstin ?? null, body.billingState],
+        );
+      });
+      res.json({ data: { updated: true }, requestId: req.id });
     },
   );
 
@@ -224,23 +421,104 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
       return;
     }
 
+    const eventId =
+      req.header('x-razorpay-event-id') ||
+      createHash('sha256').update(rawBody).digest('hex');
+
     const event = req.body as {
       event?: string;
       payload?: {
-        payment?: { entity?: { id?: string; order_id?: string } };
-        order?: { entity?: { id?: string } };
+        payment?: { entity?: { id?: string; order_id?: string; amount?: number; currency?: string } };
+        order?: { entity?: { id?: string; amount?: number; currency?: string } };
+        subscription?: {
+          entity?: {
+            id?: string;
+            status?: string;
+            current_start?: number;
+            current_end?: number;
+            notes?: { workspaceId?: string; plan?: string };
+          };
+        };
+        refund?: { entity?: { payment_id?: string; amount?: number } };
       };
     };
 
-    if (event.event === 'payment.captured' || event.event === 'order.paid') {
-      const paymentId = event.payload?.payment?.entity?.id ?? '';
-      const orderId = event.payload?.payment?.entity?.order_id ?? event.payload?.order?.entity?.id ?? '';
-      if (orderId) {
-        await pool.query('SELECT app.billing_mark_order_paid($1, $2)', [orderId, paymentId]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const dedupe = await client.query<{ event_id: string }>(
+        `INSERT INTO app.billing_webhook_events (event_id, event_type)
+         VALUES ($1, $2)
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id`,
+        [eventId, event.event ?? 'unknown'],
+      );
+      if (dedupe.rows.length === 0) {
+        await client.query('COMMIT');
+        res.json({ received: true, duplicate: true });
+        return;
       }
-    }
 
-    res.json({ received: true });
+      if (event.event === 'payment.captured' || event.event === 'order.paid') {
+        const paymentId = event.payload?.payment?.entity?.id ?? '';
+        const orderId = event.payload?.payment?.entity?.order_id ?? event.payload?.order?.entity?.id ?? '';
+        const amount = event.payload?.payment?.entity?.amount ?? event.payload?.order?.entity?.amount ?? null;
+        const currency = event.payload?.payment?.entity?.currency ?? event.payload?.order?.entity?.currency ?? null;
+        if (orderId) {
+          await client.query('SELECT app.billing_mark_order_paid($1, $2, NULL, $3, $4)', [
+            orderId,
+            paymentId,
+            amount,
+            currency,
+          ]);
+        }
+      } else if (
+        event.event === 'subscription.activated' ||
+        event.event === 'subscription.charged'
+      ) {
+        const sub = event.payload?.subscription?.entity;
+        if (sub?.id) {
+          const endIso = sub.current_end ? new Date(sub.current_end * 1000).toISOString() : null;
+          const startIso = sub.current_start ? new Date(sub.current_start * 1000).toISOString() : null;
+          const fallbackWs = sub.notes?.workspaceId ?? null;
+          const fallbackPlan = sub.notes?.plan ?? 'solo';
+          await client.query(
+            'SELECT * FROM app.billing_webhook_activate_subscription($1, $2::timestamptz, $3::timestamptz, $4::uuid, $5)',
+            [sub.id, startIso, endIso, fallbackWs, fallbackPlan],
+          );
+        }
+      } else if (event.event === 'subscription.cancelled') {
+        const subId = event.payload?.subscription?.entity?.id;
+        if (subId) {
+          await client.query('SELECT app.billing_webhook_cancel_subscription($1)', [subId]);
+        }
+      } else if (event.event === 'subscription.halted' || event.event === 'subscription.completed') {
+        const subId = event.payload?.subscription?.entity?.id;
+        if (subId) {
+          await client.query('SELECT app.billing_webhook_expire_subscription($1)', [subId]);
+        }
+      } else if (event.event === 'payment.failed') {
+        const orderId = event.payload?.payment?.entity?.order_id ?? null;
+        const subId = event.payload?.subscription?.entity?.id ?? null;
+        if (orderId || subId) {
+          await client.query('SELECT app.billing_webhook_payment_failed($1, $2)', [orderId, subId]);
+        }
+      } else if (event.event === 'refund.created') {
+        const paymentId = event.payload?.refund?.entity?.payment_id;
+        const refundAmount = event.payload?.refund?.entity?.amount ?? 0;
+        if (paymentId) {
+          await client.query('SELECT app.billing_webhook_process_refund($1, $2)', [paymentId, refundAmount]);
+        }
+      }
+
+      await client.query('COMMIT');
+      res.json({ received: true });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ error: { code: 'webhook_processing_failed', message: (err as Error).message } });
+    } finally {
+      client.release();
+    }
   });
 
   return router;

@@ -22,8 +22,23 @@ describe('worker resilience helpers', () => {
 
   it('enqueues due scheduled pages inside a transaction', async () => {
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes('FROM app.monitored_pages')) {
-        return { rows: [{ id: 'page-1', workspace_id: 'ws-1' }] };
+      if (sql.includes('FROM app.monitored_pages p')) {
+        return {
+          rows: [
+            {
+              id: 'page-1',
+              workspace_id: 'ws-1',
+              schedule_cron: '0 * * * *',
+              timezone: 'UTC',
+              plan: 'solo',
+              page_rank: '1',
+              enabled_count: '1',
+            },
+          ],
+        };
+      }
+      if (sql.includes('worker_consume_monthly_check')) {
+        return { rows: [{ allowed: true, should_notify: false }] };
       }
       if (sql.includes('INSERT INTO app.check_runs')) {
         return { rows: [{ id: 'run-1' }] };

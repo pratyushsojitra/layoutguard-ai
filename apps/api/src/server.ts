@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { LocalArtifactStore } from '@layoutguard/browser';
+import { createArtifactStore } from '@layoutguard/browser';
 import { loadEnv } from '@layoutguard/config';
 import { createRolePool } from '@layoutguard/db';
 import { createApp } from './app.js';
@@ -18,7 +18,7 @@ const publicAuditPool = createRolePool(
   5,
 );
 const mailer = createEmailSender(env);
-const artifacts = new LocalArtifactStore(env.ARTIFACT_LOCAL_DIR);
+const artifacts = createArtifactStore(env);
 
 const app = createApp({
   env,

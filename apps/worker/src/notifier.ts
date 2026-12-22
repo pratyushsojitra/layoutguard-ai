@@ -83,8 +83,9 @@ export async function processNotificationOutbox(pool: Pool, env: AppEnv): Promis
         config_ciphertext: Buffer;
         config_nonce: Buffer;
         enabled: boolean;
+        digest_enabled: boolean;
       }>(
-        'SELECT kind, config_ciphertext, config_nonce, enabled FROM app.channels WHERE id = $1 AND workspace_id = $2',
+        'SELECT kind, config_ciphertext, config_nonce, enabled, digest_enabled FROM app.channels WHERE id = $1 AND workspace_id = $2',
         [notif.channel_id, notif.workspace_id],
       );
       const ch = chRes.rows[0];
@@ -92,6 +93,19 @@ export async function processNotificationOutbox(pool: Pool, env: AppEnv): Promis
         await pool.query("UPDATE app.notifications SET status = 'sent', sent_at = now() WHERE id = $1", [
           notif.id,
         ]);
+        continue;
+      }
+
+      const utcHour = new Date().getUTCHours();
+      if (ch.kind === 'email' && ch.digest_enabled && notif.attempts <= 1 && utcHour !== 8) {
+        await pool.query(
+          `UPDATE app.notifications
+           SET status = 'retry',
+               next_attempt_at = date_trunc('day', now() AT TIME ZONE 'UTC') + interval '1 day 8 hours',
+               lease_expires_at = NULL
+           WHERE id = $1`,
+          [notif.id],
+        );
         continue;
       }
 
@@ -103,7 +117,11 @@ export async function processNotificationOutbox(pool: Pool, env: AppEnv): Promis
       );
 
       if (ch.kind === 'email' && config.email) {
-        if (env.EMAIL_PROVIDER === 'smtp') {
+        const subject = `[LayoutGuard] ${notif.payload.title ?? 'Visual Regression'}`;
+        const text = `${notif.payload.summary ?? ''}\nSeverity: ${notif.payload.severity ?? 'high'}`;
+        if (env.EMAIL_PROVIDER === 'console') {
+          console.log(`[EMAIL:console] to=${config.email} subject=${subject}\n${text}`);
+        } else if (env.EMAIL_PROVIDER === 'smtp') {
           const transport = nodemailer.createTransport({
             host: env.SMTP_HOST,
             port: env.SMTP_PORT,
@@ -112,9 +130,26 @@ export async function processNotificationOutbox(pool: Pool, env: AppEnv): Promis
           await transport.sendMail({
             from: env.EMAIL_FROM,
             to: config.email,
-            subject: `[LayoutGuard] ${notif.payload.title ?? 'Visual Regression'}`,
-            text: `${notif.payload.summary ?? ''}\nSeverity: ${notif.payload.severity ?? 'high'}`,
+            subject,
+            text,
           });
+        } else if (env.EMAIL_PROVIDER === 'resend') {
+          const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${env.EMAIL_API_KEY ?? ''}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: env.EMAIL_FROM,
+              to: [config.email],
+              subject,
+              text,
+            }),
+          });
+          if (!res.ok) {
+            throw new Error(`resend_http_${res.status}`);
+          }
         }
       } else if (ch.kind === 'slack_webhook' && config.webhookUrl) {
         const parsed = new URL(config.webhookUrl);

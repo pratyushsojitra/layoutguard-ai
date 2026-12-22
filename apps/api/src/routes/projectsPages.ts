@@ -4,13 +4,16 @@ import { z } from 'zod';
 import type { AppEnv } from '@layoutguard/config';
 import { createPageSchema, createProjectSchema } from '@layoutguard/contracts';
 import { withTenant } from '@layoutguard/db';
-import { validateTargetUrl } from '@layoutguard/security';
-import { getPlanLimits } from '../lib/plans.js';
+import { encryptJson, validateTargetUrl } from '@layoutguard/security';
+import { getPlanLimits, validateScheduleInterval } from '../lib/plans.js';
+import { PostgresTokenBucketLimiter } from '../lib/rateLimit.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody, validateUuidParams } from '../middleware/security.js';
 import {
   bulkImportSitemapPages,
   createMonitoredPageWithBaselineJob,
+  deleteMonitoredPage,
+  deleteProject,
   enqueueAllProjectChecks,
   enqueueManualPageCheck,
   findMonitoredPageById,
@@ -32,6 +35,20 @@ const patchProjectSchema = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
     archived: z.boolean().optional(),
+    ignoreHosts: z.array(z.string().trim().min(1).max(255)).max(50).optional(),
+    authHeaders: z.record(z.string().max(256), z.string().max(2048)).optional(),
+    authCookies: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(256),
+            value: z.string().max(4096),
+            path: z.string().max(256).optional(),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
   })
   .strict();
 
@@ -42,6 +59,8 @@ const patchPageSchema = z
     scheduleCron: z.string().trim().min(1).max(100).nullable().optional(),
     maskSelectors: z.array(z.string().trim().min(1).max(256)).max(20).optional(),
     criticalSelectors: z.array(z.string().trim().min(1).max(256)).max(20).optional(),
+    waitForSelector: z.string().trim().min(1).max(256).nullable().optional(),
+    waitMs: z.number().int().min(0).max(10000).nullable().optional(),
     thresholdPct: z.number().min(0).max(100).optional(),
   })
   .strict();
@@ -103,10 +122,26 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
       const wid = req.params.wid ?? '';
       const pid = req.params.pid ?? '';
       const auth = req.auth!;
-      const { name, archived } = req.body as { name?: string; archived?: boolean };
+      const { name, archived, ignoreHosts, authHeaders, authCookies } = req.body as {
+        name?: string;
+        archived?: boolean;
+        ignoreHosts?: string[];
+        authHeaders?: Record<string, string>;
+        authCookies?: Array<{ name: string; value: string; path?: string }>;
+      };
+
+      const encryptedAuth =
+        authHeaders !== undefined || authCookies !== undefined
+          ? encryptJson(
+              { headers: authHeaders ?? {}, cookies: authCookies ?? [] },
+              env.CHANNEL_ENCRYPTION_KEY_V1,
+              `${wid}:${pid}`,
+              1,
+            )
+          : null;
 
       const row = await withTenant(pool, auth.userId, wid, (client) =>
-        updateProject(client, pid, name ?? null, archived ?? null),
+        updateProject(client, pid, name ?? null, archived ?? null, ignoreHosts ?? null, encryptedAuth),
       );
       if (!row) {
         res.status(404).json({ error: { code: 'not_found', message: 'Project not found', requestId: req.id } });
@@ -115,6 +150,18 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
       res.json({ data: row, requestId: req.id });
     },
   );
+
+  router.delete('/:wid/projects/:pid', validateUuidParams('wid', 'pid'), async (req, res) => {
+    const wid = req.params.wid ?? '';
+    const pid = req.params.pid ?? '';
+    const auth = req.auth!;
+    const deleted = await withTenant(pool, auth.userId, wid, (client) => deleteProject(client, pid));
+    if (!deleted) {
+      res.status(404).json({ error: { code: 'not_found', message: 'Project not found', requestId: req.id } });
+      return;
+    }
+    res.json({ data: { deleted: true }, requestId: req.id });
+  });
 
   router.post(
     '/:wid/projects/:pid/pages',
@@ -151,6 +198,12 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
           if (quota.page_count >= limits.maxPages) {
             return { limitReached: true as const, maxPages: limits.maxPages, plan: limits.label };
           }
+          if (body.scheduleCron) {
+            const cronCheck = validateScheduleInterval(body.scheduleCron, limits.minCheckIntervalMinutes, body.timezone);
+            if (!cronCheck.valid) {
+              return { cronInvalid: true as const, message: cronCheck.error ?? 'Invalid schedule interval' };
+            }
+          }
         }
         const created = await createMonitoredPageWithBaselineJob(client, {
           workspaceId: wid,
@@ -168,7 +221,13 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
         return { limitReached: false as const, created };
       });
 
-      if (result.limitReached) {
+      if ('cronInvalid' in result && result.cronInvalid) {
+        res.status(400).json({
+          error: { code: 'invalid_schedule_interval', message: result.message, requestId: req.id },
+        });
+        return;
+      }
+      if ('limitReached' in result && result.limitReached) {
         res.status(402).json({
           error: {
             code: 'plan_limit_reached',
@@ -223,35 +282,68 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
         scheduleCron?: string | null;
         maskSelectors?: string[];
         criticalSelectors?: string[];
+        waitForSelector?: string | null;
+        waitMs?: number | null;
         thresholdPct?: number;
       };
 
       const row = await withTenant(pool, auth.userId, wid, async (client) => {
+        let nextRunAt: Date | null = null;
+        if (b.scheduleCron) {
+          const metaRes = await client.query<{ plan: string; timezone: string }>(
+            `SELECT w.plan, COALESCE(p.timezone, w.timezone, 'UTC') AS timezone
+             FROM app.workspaces w
+             LEFT JOIN app.monitored_pages p ON p.id = $2
+             WHERE w.id = $1`,
+            [wid, pageId],
+          );
+          const limits = getPlanLimits(metaRes.rows[0]?.plan ?? 'starter');
+          const tz = metaRes.rows[0]?.timezone ?? 'UTC';
+          const cronCheck = validateScheduleInterval(b.scheduleCron, limits.minCheckIntervalMinutes, tz);
+          if (!cronCheck.valid) {
+            return { cronInvalid: true as const, message: cronCheck.error ?? 'Invalid schedule interval' };
+          }
+          nextRunAt = cronCheck.nextRunAt ?? null;
+        }
         const r = await client.query(
           `UPDATE app.monitored_pages
            SET label = COALESCE($2, label),
                enabled = COALESCE($3, enabled),
                schedule_cron = CASE WHEN $4::boolean THEN $5 ELSE schedule_cron END,
-               mask_selectors = COALESCE($6::jsonb, mask_selectors),
-               critical_selectors = COALESCE($7::jsonb, critical_selectors),
-               threshold_pct = COALESCE($8, threshold_pct),
+               next_run_at = CASE WHEN $4::boolean THEN $6::timestamptz ELSE next_run_at END,
+               mask_selectors = COALESCE($7::jsonb, mask_selectors),
+               critical_selectors = COALESCE($8::jsonb, critical_selectors),
+               wait_for_selector = CASE WHEN $9::boolean THEN $10 ELSE wait_for_selector END,
+               wait_ms = CASE WHEN $11::boolean THEN $12 ELSE wait_ms END,
+               threshold_pct = COALESCE($13, threshold_pct),
                config_version = config_version + 1
            WHERE id = $1
-           RETURNING id, label, enabled, schedule_cron, mask_selectors, critical_selectors, threshold_pct, config_version`,
+           RETURNING id, label, enabled, schedule_cron, next_run_at, mask_selectors, critical_selectors, wait_for_selector, wait_ms, threshold_pct, config_version`,
           [
             pageId,
             b.label ?? null,
             b.enabled ?? null,
             b.scheduleCron !== undefined,
             b.scheduleCron ?? null,
+            nextRunAt ? nextRunAt.toISOString() : null,
             b.maskSelectors ? JSON.stringify(b.maskSelectors) : null,
             b.criticalSelectors ? JSON.stringify(b.criticalSelectors) : null,
+            b.waitForSelector !== undefined,
+            b.waitForSelector ?? null,
+            b.waitMs !== undefined,
+            b.waitMs ?? null,
             b.thresholdPct ?? null,
           ],
         );
         return r.rows[0] ?? null;
       });
 
+      if (row && 'cronInvalid' in row && row.cronInvalid) {
+        res.status(400).json({
+          error: { code: 'invalid_schedule_interval', message: row.message, requestId: req.id },
+        });
+        return;
+      }
       if (!row) {
         res.status(404).json({ error: { code: 'not_found', message: 'Page not found', requestId: req.id } });
         return;
@@ -260,20 +352,70 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
     },
   );
 
+  router.delete('/:wid/pages/:pageId', validateUuidParams('wid', 'pageId'), async (req, res) => {
+    const wid = req.params.wid ?? '';
+    const pageId = req.params.pageId ?? '';
+    const auth = req.auth!;
+    const deleted = await withTenant(pool, auth.userId, wid, (client) => deleteMonitoredPage(client, pageId));
+    if (!deleted) {
+      res.status(404).json({ error: { code: 'not_found', message: 'Page not found', requestId: req.id } });
+      return;
+    }
+    res.json({ data: { deleted: true }, requestId: req.id });
+  });
+
+  const manualRunLimiter = new PostgresTokenBucketLimiter(pool, 10, 1 / 6);
+
   router.post('/:wid/pages/:pageId/checks', validateUuidParams('wid', 'pageId'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const pageId = req.params.pageId ?? '';
     const auth = req.auth!;
 
-    const enqueued = await withTenant(pool, auth.userId, wid, (client) =>
-      enqueueManualPageCheck(client, wid, pageId),
-    );
+    const allowed = await manualRunLimiter.consume(`manual:${wid}`).catch(() => false);
+    if (!allowed) {
+      res.status(429).json({
+        error: { code: 'rate_limited', message: 'Too many manual check requests. Please wait a moment.', requestId: req.id },
+      });
+      return;
+    }
 
-    if (!enqueued) {
+    const result = await withTenant(pool, auth.userId, wid, async (client) => {
+      const q = await client.query<{ plan: string; manual_today: number; checks_month: number }>(
+        `SELECT w.plan,
+                (SELECT count(*)::int FROM app.check_runs r
+                 WHERE r.workspace_id = w.id AND r.trigger_source = 'manual'
+                   AND r.created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')) AS manual_today,
+                (SELECT count(*)::int FROM app.check_runs r
+                 WHERE r.workspace_id = w.id
+                   AND r.created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')) AS checks_month
+         FROM app.workspaces w
+         WHERE w.id = $1`,
+        [wid],
+      );
+      const row = q.rows[0];
+      if (row) {
+        const limits = getPlanLimits(row.plan);
+        if (row.manual_today >= limits.maxManualRunsPerDay) {
+          return { quotaError: `Daily manual run limit (${limits.maxManualRunsPerDay}) reached for ${limits.label}.` };
+        }
+        if (row.checks_month >= limits.maxChecksPerMonth) {
+          return { quotaError: `Monthly check limit (${limits.maxChecksPerMonth}) reached for ${limits.label}.` };
+        }
+      }
+      const enqueued = await enqueueManualPageCheck(client, wid, pageId);
+      return { quotaError: null, enqueued };
+    });
+
+    if (result.quotaError) {
+      res.status(429).json({ error: { code: 'plan_quota_exceeded', message: result.quotaError, requestId: req.id } });
+      return;
+    }
+
+    if (!result.enqueued) {
       res.status(404).json({ error: { code: 'not_found', message: 'Enabled page not found', requestId: req.id } });
       return;
     }
-    res.status(202).json({ data: enqueued, requestId: req.id });
+    res.status(202).json({ data: result.enqueued, requestId: req.id });
   });
 
   // ---- Sitemap Bulk Import (SSRF-safe, bounded 256 KB, max 25 same-origin URLs) ----
@@ -359,6 +501,16 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
       const result = await withTenant(pool, auth.userId, wid, (client) =>
         bulkImportSitemapPages(client, wid, pid, urls, auth.userId),
       );
+      if ('limitReached' in result && result.limitReached) {
+        res.status(402).json({
+          error: {
+            code: 'plan_limit_reached',
+            message: `${result.plan} plan limit (${result.maxPages} pages) reached. Upgrade in Billing to import more pages.`,
+            requestId: req.id,
+          },
+        });
+        return;
+      }
       res.status(202).json({ data: result, requestId: req.id });
     },
   );
@@ -368,10 +520,47 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
     const wid = req.params.wid ?? '';
     const pid = req.params.pid ?? '';
     const auth = req.auth!;
-    const result = await withTenant(pool, auth.userId, wid, (client) =>
-      enqueueAllProjectChecks(client, wid, pid),
-    );
-    res.status(202).json({ data: result, requestId: req.id });
+
+    const allowed = await manualRunLimiter.consume(`manual:${wid}`).catch(() => false);
+    if (!allowed) {
+      res.status(429).json({
+        error: { code: 'rate_limited', message: 'Too many manual check requests. Please wait a moment.', requestId: req.id },
+      });
+      return;
+    }
+
+    const result = await withTenant(pool, auth.userId, wid, async (client) => {
+      const q = await client.query<{ plan: string; manual_today: number; checks_month: number }>(
+        `SELECT w.plan,
+                (SELECT count(*)::int FROM app.check_runs r
+                 WHERE r.workspace_id = w.id AND r.trigger_source = 'manual'
+                   AND r.created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')) AS manual_today,
+                (SELECT count(*)::int FROM app.check_runs r
+                 WHERE r.workspace_id = w.id
+                   AND r.created_at >= date_trunc('month', now() AT TIME ZONE 'UTC')) AS checks_month
+         FROM app.workspaces w
+         WHERE w.id = $1`,
+        [wid],
+      );
+      const row = q.rows[0];
+      if (row) {
+        const limits = getPlanLimits(row.plan);
+        if (row.manual_today >= limits.maxManualRunsPerDay) {
+          return { quotaError: `Daily manual run limit (${limits.maxManualRunsPerDay}) reached for ${limits.label}.` };
+        }
+        if (row.checks_month >= limits.maxChecksPerMonth) {
+          return { quotaError: `Monthly check limit (${limits.maxChecksPerMonth}) reached for ${limits.label}.` };
+        }
+      }
+      const enqueued = await enqueueAllProjectChecks(client, wid, pid);
+      return { quotaError: null, enqueued };
+    });
+
+    if (result.quotaError) {
+      res.status(429).json({ error: { code: 'plan_quota_exceeded', message: result.quotaError, requestId: req.id } });
+      return;
+    }
+    res.status(202).json({ data: result.enqueued, requestId: req.id });
   });
 
   return router;

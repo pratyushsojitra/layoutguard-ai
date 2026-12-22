@@ -149,6 +149,7 @@ export function isNonPublicIp(rawIp: string): boolean {
 export interface TargetValidationOptions {
   allowHttp?: boolean;
   allowIpLiterals?: boolean;
+  allowPrivateForTests?: boolean;
   resolver?: DnsResolver;
 }
 
@@ -160,7 +161,7 @@ export async function validateTargetUrl(
   rawUrl: string,
   options: TargetValidationOptions = {},
 ): Promise<ValidatedTarget> {
-  const { allowHttp = false, allowIpLiterals = false, resolver = defaultDnsResolver } = options;
+  const { allowHttp = false, allowIpLiterals = false, allowPrivateForTests = false, resolver = defaultDnsResolver } = options;
 
   let url: URL;
   try {
@@ -185,7 +186,7 @@ export async function validateTargetUrl(
 
   const unbracketed = hostname.replace(/^\[|\]$/g, '');
   if (isIP(unbracketed) !== 0) {
-    if (!allowIpLiterals || isNonPublicIp(unbracketed)) {
+    if (!allowIpLiterals || (!allowPrivateForTests && isNonPublicIp(unbracketed))) {
       throw new Error('ip_literal_blocked');
     }
     return { url, resolvedIps: [unbracketed] };

@@ -1,11 +1,15 @@
 import { Router } from 'express';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import type { ArtifactStore } from '@layoutguard/browser';
 import type { AppEnv } from '@layoutguard/config';
 import { withTenant } from '@layoutguard/db';
 import { encryptJson, randomToken, sha256Buffer, validateTargetUrl } from '@layoutguard/security';
 import { escapeHtml } from '../lib/mailer.js';
-import { rateLimitMiddleware, TokenBucketLimiter } from '../lib/rateLimit.js';
+import {
+  postgresRateLimitMiddleware,
+  PostgresTokenBucketLimiter,
+} from '../lib/rateLimit.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody, validateUuidParams } from '../middleware/security.js';
 
@@ -22,6 +26,7 @@ const createChannelSchema = z
     name: z.string().trim().min(1).max(120),
     email: z.string().email().optional(),
     webhookUrl: z.string().url().optional(),
+    digestEnabled: z.boolean().optional(),
   })
   .strict()
   .superRefine((val, ctx) => {
@@ -53,20 +58,22 @@ export function createChannelsReportsRouter(
   dashboardPool: Pool,
   publicAuditPool: Pool,
   env: AppEnv,
+  artifacts?: ArtifactStore,
 ): Router {
   const router = Router();
-  const reportLimiter = new TokenBucketLimiter(60, 1);
-  const publicAuditLimiter = new TokenBucketLimiter(2, 1 / 1800);
-  const webhookLimiter = new TokenBucketLimiter(30, 0.5);
+  const reportLimiter = new PostgresTokenBucketLimiter(dashboardPool, 60, 1);
+  const publicAuditIpLimiter = new PostgresTokenBucketLimiter(dashboardPool, 3, 1 / 1200);
+  const publicAuditDomainLimiter = new PostgresTokenBucketLimiter(dashboardPool, 2, 1 / 1800);
+  const webhookLimiter = new PostgresTokenBucketLimiter(dashboardPool, 30, 0.5);
 
   // ---- Workspace Channels, Reports, Usage, Audit Logs ----
-  router.get('/v1/workspaces/:wid/channels', requireAuth(dashboardPool, env), async (req, res) => {
+  router.get('/v1/workspaces/:wid/channels', requireAuth(dashboardPool, env), validateUuidParams('wid'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const auth = req.auth!;
     const rows = await withTenant(dashboardPool, auth.userId, wid, async (client) => {
       // Column-level SELECT: never reads config_ciphertext or secret_ciphertext
       const r = await client.query(
-        'SELECT id, workspace_id, kind, name, enabled, created_at FROM app.channels WHERE workspace_id = $1 ORDER BY created_at DESC',
+        'SELECT id, workspace_id, kind, name, enabled, digest_enabled, created_at FROM app.channels WHERE workspace_id = $1 ORDER BY created_at DESC',
         [wid],
       );
       return r.rows;
@@ -77,6 +84,7 @@ export function createChannelsReportsRouter(
   router.post(
     '/v1/workspaces/:wid/channels',
     requireAuth(dashboardPool, env),
+    validateUuidParams('wid'),
     validateBody(createChannelSchema),
     async (req, res) => {
       const wid = req.params.wid ?? '';
@@ -86,6 +94,7 @@ export function createChannelsReportsRouter(
         name: string;
         email?: string;
         webhookUrl?: string;
+        digestEnabled?: boolean;
       };
 
       if (body.kind === 'slack_webhook' && body.webhookUrl) {
@@ -115,10 +124,10 @@ export function createChannelsReportsRouter(
       const created = await withTenant(dashboardPool, auth.userId, wid, async (client) => {
         const r = await client.query(
           `INSERT INTO app.channels
-             (workspace_id, kind, name, config_ciphertext, config_nonce, config_key_version)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           RETURNING id, workspace_id, kind, name, enabled, created_at`,
-          [wid, body.kind, body.name, enc.ciphertext, enc.nonce, enc.keyVersion],
+             (workspace_id, kind, name, config_ciphertext, config_nonce, config_key_version, digest_enabled)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, workspace_id, kind, name, enabled, digest_enabled, created_at`,
+          [wid, body.kind, body.name, enc.ciphertext, enc.nonce, enc.keyVersion, body.digestEnabled ?? false],
         );
         await client.query(
           `INSERT INTO app.audit_logs (workspace_id, actor_user_id, action, resource_type, resource_id)
@@ -132,7 +141,7 @@ export function createChannelsReportsRouter(
     },
   );
 
-  router.delete('/v1/workspaces/:wid/channels/:id', requireAuth(dashboardPool, env), async (req, res) => {
+  router.delete('/v1/workspaces/:wid/channels/:id', requireAuth(dashboardPool, env), validateUuidParams('wid', 'id'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const id = req.params.id ?? '';
     const auth = req.auth!;
@@ -150,6 +159,7 @@ export function createChannelsReportsRouter(
   router.post(
     '/v1/workspaces/:wid/reports',
     requireAuth(dashboardPool, env),
+    validateUuidParams('wid'),
     validateBody(createReportSchema),
     async (req, res) => {
       const wid = req.params.wid ?? '';
@@ -178,23 +188,23 @@ export function createChannelsReportsRouter(
           [projectId, days],
         );
         const incStats = await client.query<{ resolved_count: string }>(
-          `SELECT count(*) FILTER (WHERE i.status = 'resolved')::text AS resolved_count
+          `SELECT count(*) FILTER (WHERE i.status IN ('fixed', 'baseline_approved', 'auto_resolved'))::text AS resolved_count
            FROM app.incidents i
            JOIN app.monitored_pages p ON p.workspace_id = i.workspace_id AND p.id = i.page_id
-           WHERE p.project_id = $1 AND i.created_at >= now() - make_interval(days => $2)`,
+           WHERE p.project_id = $1 AND i.opened_at >= now() - make_interval(days => $2)`,
           [projectId, days],
         );
         const recentInc = await client.query<{
           title: string;
           severity: string;
           status: string;
-          created_at: string;
+          opened_at: string;
         }>(
-          `SELECT i.title, i.severity, i.status, i.created_at
+          `SELECT i.title, i.severity, i.status, i.opened_at
            FROM app.incidents i
            JOIN app.monitored_pages p ON p.workspace_id = i.workspace_id AND p.id = i.page_id
-           WHERE p.project_id = $1 AND i.created_at >= now() - make_interval(days => $2)
-           ORDER BY i.created_at DESC
+           WHERE p.project_id = $1 AND i.opened_at >= now() - make_interval(days => $2)
+           ORDER BY i.opened_at DESC
            LIMIT 5`,
           [projectId, days],
         );
@@ -208,7 +218,7 @@ export function createChannelsReportsRouter(
             title: row.title,
             severity: row.severity,
             status: row.status,
-            createdAt: row.created_at,
+            createdAt: row.opened_at,
           })),
           generatedAt: new Date().toISOString(),
         };
@@ -226,7 +236,7 @@ export function createChannelsReportsRouter(
     },
   );
 
-  router.get('/v1/workspaces/:wid/usage', requireAuth(dashboardPool, env), async (req, res) => {
+  router.get('/v1/workspaces/:wid/usage', requireAuth(dashboardPool, env), validateUuidParams('wid'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const auth = req.auth!;
     const rows = await withTenant(dashboardPool, auth.userId, wid, async (client) => {
@@ -239,7 +249,7 @@ export function createChannelsReportsRouter(
     res.json({ data: rows, requestId: req.id });
   });
 
-  router.get('/v1/workspaces/:wid/audit-logs', requireAuth(dashboardPool, env), async (req, res) => {
+  router.get('/v1/workspaces/:wid/audit-logs', requireAuth(dashboardPool, env), validateUuidParams('wid'), async (req, res) => {
     const wid = req.params.wid ?? '';
     const auth = req.auth!;
     const rows = await withTenant(dashboardPool, auth.userId, wid, async (client) => {
@@ -319,7 +329,7 @@ export function createChannelsReportsRouter(
   // ---- Public Redacted White-Label HTML Report ----
   router.get(
     '/r/:shareToken',
-    rateLimitMiddleware(reportLimiter, (req) => `report:${req.ip ?? 'unknown'}`),
+    postgresRateLimitMiddleware(reportLimiter, (req) => `report:${req.ip ?? 'unknown'}`, { failClosed: false }),
     async (req, res) => {
       const shareToken = req.params.shareToken ?? '';
       const result = await dashboardPool.query<{
@@ -417,7 +427,7 @@ export function createChannelsReportsRouter(
   // ---- Webhook Trigger (enqueues checks for bound project) ----
   router.post(
     '/hooks/trigger/:token',
-    rateLimitMiddleware(webhookLimiter, (req) => `hook:${req.ip ?? 'unknown'}`),
+    postgresRateLimitMiddleware(webhookLimiter, (req) => `hook:${req.ip ?? 'unknown'}`, { failClosed: true }),
     async (req, res) => {
       const token = req.params.token ?? '';
       const resolved = await dashboardPool.query<{
@@ -438,14 +448,27 @@ export function createChannelsReportsRouter(
     },
   );
 
-  // ---- Isolated Public Instant Audit ----
+  // ---- Isolated Public Instant Audit (per-IP AND per-domain Postgres-backed rate limits) ----
   router.post(
     '/v1/public-audits',
-    rateLimitMiddleware(publicAuditLimiter, (req) => `pubaudit:${req.ip ?? 'unknown'}`),
+    postgresRateLimitMiddleware(publicAuditIpLimiter, (req) => `pubaudit:ip:${req.ip ?? 'unknown'}`),
     validateBody(publicAuditSchema),
     async (req, res) => {
       const { url } = req.body as { url: string };
-      await validateTargetUrl(url, { allowHttp: false, allowIpLiterals: false });
+      const validated = await validateTargetUrl(url, { allowHttp: false, allowIpLiterals: false });
+      const domainOk = await publicAuditDomainLimiter
+        .consume(`pubaudit:host:${validated.url.hostname.toLowerCase()}`)
+        .catch(() => true);
+      if (!domainOk) {
+        res.status(429).json({
+          error: {
+            code: 'rate_limited',
+            message: 'This domain was audited recently. Please try again later.',
+            requestId: req.id,
+          },
+        });
+        return;
+      }
 
       const rawToken = randomToken(32);
       const tokenHash = sha256Buffer(rawToken);
@@ -476,6 +499,43 @@ export function createChannelsReportsRouter(
       return;
     }
     res.json({ data: row, requestId: req.id });
+  });
+
+  router.get('/v1/public-audits/:token/preview/:viewport', async (req, res) => {
+    const token = req.params.token ?? '';
+    const viewport = req.params.viewport;
+    if (viewport !== 'desktop' && viewport !== 'mobile') {
+      res.status(400).json({ error: { code: 'invalid_viewport', message: 'Viewport must be desktop or mobile', requestId: req.id } });
+      return;
+    }
+    if (!artifacts) {
+      res.status(404).json({ error: { code: 'not_found', message: 'Preview store unavailable', requestId: req.id } });
+      return;
+    }
+
+    const r = await publicAuditPool.query<{
+      id: string;
+      status: string;
+      summary: { previews?: { desktop?: string; mobile?: string } } | null;
+    }>(
+      'SELECT id, status, summary FROM public_audit.audits WHERE token_hash = $1 AND expires_at > now()',
+      [sha256Buffer(token)],
+    );
+    const row = r.rows[0];
+    if (!row || row.status !== 'completed') {
+      res.status(404).json({ error: { code: 'not_found', message: 'Audit preview not found', requestId: req.id } });
+      return;
+    }
+    const key = row.summary?.previews?.[viewport] ?? `public-audits/${row.id}/${viewport}.jpg`;
+    const buf = await artifacts.getObject(key);
+    if (!buf) {
+      res.status(404).json({ error: { code: 'not_found', message: 'Preview image not found', requestId: req.id } });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buf);
   });
 
   return router;

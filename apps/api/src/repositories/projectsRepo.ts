@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { getPlanLimits } from '../lib/plans.js';
 
 export interface CreatePageInput {
   workspaceId: string;
@@ -31,7 +32,7 @@ export async function insertProject(
 
 export async function listProjects(client: PoolClient, workspaceId: string) {
   const r = await client.query(
-    `SELECT id, workspace_id, name, site_origin, created_at, archived_at
+    `SELECT id, workspace_id, name, site_origin, ignore_hosts, (auth_ciphertext IS NOT NULL) AS has_auth, created_at, archived_at
      FROM app.projects
      WHERE workspace_id = $1 AND archived_at IS NULL
      ORDER BY created_at DESC LIMIT 100`,
@@ -42,7 +43,7 @@ export async function listProjects(client: PoolClient, workspaceId: string) {
 
 export async function findProjectById(client: PoolClient, projectId: string) {
   const r = await client.query(
-    'SELECT id, workspace_id, name, site_origin, created_at, archived_at FROM app.projects WHERE id = $1',
+    'SELECT id, workspace_id, name, site_origin, ignore_hosts, (auth_ciphertext IS NOT NULL) AS has_auth, created_at, archived_at FROM app.projects WHERE id = $1',
     [projectId],
   );
   return r.rows[0] ?? null;
@@ -53,18 +54,42 @@ export async function updateProject(
   projectId: string,
   name: string | null,
   archived: boolean | null,
+  ignoreHosts: string[] | null = null,
+  encryptedAuth: { ciphertext: Buffer; nonce: Buffer; keyVersion: number } | null = null,
 ) {
   const r = await client.query(
     `UPDATE app.projects
      SET name = COALESCE($2, name),
          archived_at = CASE WHEN $3::boolean IS TRUE THEN now()
                             WHEN $3::boolean IS FALSE THEN NULL
-                            ELSE archived_at END
+                            ELSE archived_at END,
+         ignore_hosts = COALESCE($4::jsonb, ignore_hosts),
+         auth_ciphertext = COALESCE($5, auth_ciphertext),
+         auth_nonce = COALESCE($6, auth_nonce),
+         auth_key_version = COALESCE($7, auth_key_version)
      WHERE id = $1
-     RETURNING id, workspace_id, name, site_origin, archived_at`,
-    [projectId, name, archived],
+     RETURNING id, workspace_id, name, site_origin, ignore_hosts, (auth_ciphertext IS NOT NULL) AS has_auth, archived_at`,
+    [
+      projectId,
+      name,
+      archived,
+      ignoreHosts ? JSON.stringify(ignoreHosts) : null,
+      encryptedAuth?.ciphertext ?? null,
+      encryptedAuth?.nonce ?? null,
+      encryptedAuth?.keyVersion ?? null,
+    ],
   );
   return r.rows[0] ?? null;
+}
+
+export async function deleteProject(client: PoolClient, projectId: string): Promise<boolean> {
+  const r = await client.query('DELETE FROM app.projects WHERE id = $1 RETURNING id', [projectId]);
+  return (r.rowCount ?? 0) > 0;
+}
+
+export async function deleteMonitoredPage(client: PoolClient, pageId: string): Promise<boolean> {
+  const r = await client.query('DELETE FROM app.monitored_pages WHERE id = $1 RETURNING id', [pageId]);
+  return (r.rowCount ?? 0) > 0;
 }
 
 export async function createMonitoredPageWithBaselineJob(
@@ -73,8 +98,8 @@ export async function createMonitoredPageWithBaselineJob(
 ) {
   const pageRes = await client.query<{ id: string }>(
     `INSERT INTO app.monitored_pages
-       (workspace_id, project_id, url, normalized_url, label, schedule_cron, next_run_at, timezone, mask_selectors, critical_selectors, threshold_pct)
-     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 IS NOT NULL THEN now() + interval '24 hours' ELSE NULL END, $7, $8::jsonb, $9::jsonb, $10)
+       (workspace_id, project_id, url, normalized_url, label, schedule_cron, next_run_at, timezone, mask_selectors, critical_selectors, threshold_pct, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 IS NOT NULL THEN now() + interval '24 hours' ELSE NULL END, $7, $8::jsonb, $9::jsonb, $10, $11)
      RETURNING id`,
     [
       input.workspaceId,
@@ -87,6 +112,7 @@ export async function createMonitoredPageWithBaselineJob(
       JSON.stringify(input.maskSelectors),
       JSON.stringify(input.criticalSelectors),
       input.thresholdPct,
+      input.approvedBy,
     ],
   );
   const pageId = pageRes.rows[0]?.id;
@@ -111,7 +137,9 @@ export async function createMonitoredPageWithBaselineJob(
 
 export async function listMonitoredPages(client: PoolClient, workspaceId: string) {
   const r = await client.query(
-    `SELECT id, project_id, url, label, enabled, schedule_cron, threshold_pct, config_version, created_at
+    `SELECT id, project_id, url, label, enabled, schedule_cron, next_run_at,
+            mask_selectors, critical_selectors, wait_for_selector, wait_ms,
+            threshold_pct, config_version, created_at
      FROM app.monitored_pages
      WHERE workspace_id = $1
      ORDER BY created_at DESC LIMIT 100`,
@@ -159,14 +187,35 @@ export async function bulkImportSitemapPages(
   urls: string[],
   approvedBy: string,
 ) {
+  const quotaRes = await client.query<{ plan: string; page_count: number }>(
+    `SELECT w.plan,
+            (SELECT count(*)::int FROM app.monitored_pages mp WHERE mp.workspace_id = w.id) AS page_count
+     FROM app.workspaces w
+     WHERE w.id = $1`,
+    [workspaceId],
+  );
+  const quota = quotaRes.rows[0];
+  const limits = getPlanLimits(quota?.plan ?? 'starter');
+  const currentCount = quota?.page_count ?? 0;
+  const remaining = Math.max(0, limits.maxPages - currentCount);
+  if (remaining === 0) {
+    return {
+      imported: 0,
+      skipped: urls.length,
+      limitReached: true as const,
+      maxPages: limits.maxPages,
+      plan: limits.label,
+    };
+  }
+
   let imported = 0;
-  for (const url of urls) {
+  for (const url of urls.slice(0, remaining)) {
     const ins = await client.query<{ id: string }>(
-      `INSERT INTO app.monitored_pages (workspace_id, project_id, url, normalized_url)
-       VALUES ($1, $2, $3, $3)
+      `INSERT INTO app.monitored_pages (workspace_id, project_id, url, normalized_url, created_by)
+       VALUES ($1, $2, $3, $3, $4)
        ON CONFLICT (workspace_id, normalized_url) DO NOTHING
        RETURNING id`,
-      [workspaceId, projectId, url],
+      [workspaceId, projectId, url, approvedBy],
     );
     const pageId = ins.rows[0]?.id;
     if (!pageId) continue;

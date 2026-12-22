@@ -4,18 +4,23 @@ Security-first visual QA and layout regression monitoring for agencies and SaaS 
 
 ## Prerequisites
 - Node.js 22+ (Active LTS)
-- `pnpm` 12+
-- Docker Desktop (for local PostgreSQL 16 + Mailpit)
+- `pnpm` 10+
+- Native PostgreSQL 16 (no Docker required)
 
-## Quick Start
+## Quick Start (Native Postgres, No Docker)
 ```bash
 cp .env.example .env
+# Set DATABASE_URL_ADMIN with your local postgres password
 pnpm install
-pnpm db:up
+pnpm db:setup
 pnpm build
 pnpm test
+pnpm db:test
 ```
+In development, `EMAIL_PROVIDER=console` logs verification/alert emails directly to the terminal (no Mailpit required).
 
-## Milestones
-- **M0**: Monorepo, strict TS, ESLint/Prettier, Zod env config, Docker Compose, CI, docs skeleton
-- **M1–M8**: DB migrations & RLS -> Auth/Tenancy -> Projects/Pages -> Browser Capture -> Diff & Queue -> Vision AI -> Alerts & Reports -> Hardening & Beta
+## Key Scripts
+- `pnpm db:setup`: Creates database + least-privilege roles (`ra_migrator`, `ra_dashboard`, `ra_worker`, `ra_public_audit`) and runs migrations `0000`–`0012`.
+- `pnpm db:reset`: Drops and recreates the dev database, then runs `db:setup`.
+- `pnpm db:test`: Runs `database/tests/tests.sql` against `layoutguard_test` using the `pg` driver.
+- `node scripts/backup.mjs` / `node scripts/restore-drill.mjs`: Encrypted `pg_dump` backup & restore verification.

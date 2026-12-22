@@ -82,12 +82,30 @@ export function App() {
   const [thresholdPct, setThresholdPct] = useState('0.5');
   const [authorizedTarget, setAuthorizedTarget] = useState(false);
 
-  // Channel & Webhook forms
+  // Channel, Webhook, Billing, Member, and Edit forms
   const [chanKind, setChanKind] = useState<'email' | 'slack_webhook'>('email');
   const [chanName, setChanName] = useState('');
   const [chanTarget, setChanTarget] = useState('');
   const [hookPid, setHookPid] = useState('');
   const [hookName, setHookName] = useState('');
+  const [billingGstin, setBillingGstin] = useState('');
+  const [billingState, setBillingState] = useState('');
+  const [billingInvoices, setBillingInvoices] = useState<
+    Array<{
+      id: string;
+      invoice_number: string;
+      plan: string;
+      total_paise: number;
+      currency: string;
+      issued_at: string;
+    }>
+  >([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'member' | 'admin' | 'owner'>('member');
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [editPageCron, setEditPageCron] = useState('');
+  const [editPageWaitSel, setEditPageWaitSel] = useState('');
+  const [editPageWaitMs, setEditPageWaitMs] = useState('');
 
   const loadMe = useCallback(async () => {
     try {
@@ -111,7 +129,7 @@ export function App() {
     async (wid: string) => {
       if (!wid) return;
       try {
-        const [p, pg, r, inc, ch, hk, mem, logs, bill] = await Promise.all([
+        const [p, pg, r, inc, ch, hk, mem, logs, bill, hist] = await Promise.all([
           api.request<ProjectItem[]>(`/v1/workspaces/${wid}/projects`),
           api.request<PageItem[]>(`/v1/workspaces/${wid}/pages`),
           api.request<CheckRunItem[]>(`/v1/workspaces/${wid}/check-runs`),
@@ -121,6 +139,18 @@ export function App() {
           api.request<Array<{ user_id: string; role: string; created_at: string }>>(`/v1/workspaces/${wid}/members`).catch(() => []),
           api.request<Array<{ id: string; action: string; resource_type: string; created_at: string }>>(`/v1/workspaces/${wid}/audit-logs`).catch(() => []),
           api.request<BillingSummary>(`/v1/workspaces/${wid}/billing`).catch(() => null),
+          api
+            .request<{
+              invoices: Array<{
+                id: string;
+                invoice_number: string;
+                plan: string;
+                total_paise: number;
+                currency: string;
+                issued_at: string;
+              }>;
+            }>(`/v1/workspaces/${wid}/billing/history`)
+            .catch(() => ({ invoices: [] })),
         ]);
         setProjects(p);
         setPages(pg);
@@ -131,6 +161,7 @@ export function App() {
         setMembers(mem);
         setAuditLogs(logs);
         setBilling(bill);
+        setBillingInvoices(hist.invoices);
         if (p[0]) {
           if (!targetPid) setTargetPid(p[0].id);
           if (!hookPid) setHookPid(p[0].id);
@@ -1035,6 +1066,43 @@ export function App() {
                                 <button type="button" className="secondary sm" onClick={() => void handleCreateReport(p.id)}>
                                   Share Report
                                 </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={async () => {
+                                    const raw = window.prompt(
+                                      'Ignored third-party hosts (comma-separated):',
+                                      (p.ignore_hosts ?? []).join(', '),
+                                    );
+                                    if (raw === null) return;
+                                    const ignoreHosts = raw
+                                      .split(',')
+                                      .map((s) => s.trim())
+                                      .filter(Boolean);
+                                    await api.request(`/v1/workspaces/${activeWs}/projects/${p.id}`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ ignoreHosts }),
+                                    });
+                                    setInfo(`Updated ignore hosts for ${p.name}.`);
+                                    await loadWorkspaceData(activeWs);
+                                  }}
+                                >
+                                  Ignore Hosts
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={async () => {
+                                    await api.request(`/v1/workspaces/${activeWs}/projects/${p.id}`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ archived: true }),
+                                    });
+                                    setInfo(`Archived ${p.name}.`);
+                                    await loadWorkspaceData(activeWs);
+                                  }}
+                                >
+                                  Archive
+                                </button>
                               </td>
                             </tr>
                           ))}
@@ -1134,10 +1202,83 @@ export function App() {
                         <tbody>
                           {pages.map((pg) => (
                             <tr key={pg.id}>
-                              <td>{pg.url}</td>
+                              <td>
+                                <div>{pg.url}</div>
+                                {pg.schedule_cron && (
+                                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                    Cron: <code>{pg.schedule_cron}</code>
+                                    {pg.wait_for_selector ? ` • Wait: ${pg.wait_for_selector}` : ''}
+                                    {pg.wait_ms != null ? ` (${pg.wait_ms}ms)` : ''}
+                                  </div>
+                                )}
+                                {editingPageId === pg.id && (
+                                  <div className="row" style={{ marginTop: 8, gap: 6 }}>
+                                    <select
+                                      value={editPageCron}
+                                      onChange={(e) => setEditPageCron(e.target.value)}
+                                    >
+                                      <option value="">Manual only</option>
+                                      <option value="0 9 * * *">Daily (9am UTC)</option>
+                                      {billing?.plan !== 'starter' && (
+                                        <option value="0 * * * *">Hourly (Solo+)</option>
+                                      )}
+                                      {(billing?.plan === 'agency' || billing?.plan === 'team') && (
+                                        <option value="*/15 * * * *">Every 15m (Agency+)</option>
+                                      )}
+                                      {billing?.plan === 'team' && (
+                                        <option value="*/5 * * * *">Every 5m (Team)</option>
+                                      )}
+                                    </select>
+                                    <input
+                                      style={{ width: 150 }}
+                                      placeholder="wait_for_selector"
+                                      value={editPageWaitSel}
+                                      onChange={(e) => setEditPageWaitSel(e.target.value)}
+                                    />
+                                    <input
+                                      style={{ width: 90 }}
+                                      type="number"
+                                      placeholder="wait_ms"
+                                      value={editPageWaitMs}
+                                      onChange={(e) => setEditPageWaitMs(e.target.value)}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="primary sm"
+                                      onClick={async () => {
+                                        setError(null);
+                                        try {
+                                          await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, {
+                                            method: 'PATCH',
+                                            body: JSON.stringify({
+                                              scheduleCron: editPageCron.trim() ? editPageCron.trim() : null,
+                                              waitForSelector: editPageWaitSel.trim() ? editPageWaitSel.trim() : null,
+                                              waitMs: editPageWaitMs.trim() ? Number(editPageWaitMs) : null,
+                                            }),
+                                          });
+                                          setEditingPageId(null);
+                                          setInfo(`Updated settings for ${pg.url}`);
+                                          await loadWorkspaceData(activeWs);
+                                        } catch (err: unknown) {
+                                          setError(err instanceof Error ? err.message : 'Update failed');
+                                        }
+                                      }}
+                                    >
+                                      Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="secondary sm"
+                                      onClick={() => setEditingPageId(null)}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
                               <td>{pg.threshold_pct}%</td>
                               <td><span className={`badge ${pg.enabled ? 'ok' : ''}`}>{pg.enabled ? 'active' : 'paused'}</span></td>
-                              <td>
+                              <td className="row">
                                 <button
                                   type="button"
                                   className="secondary sm"
@@ -1148,6 +1289,42 @@ export function App() {
                                   }}
                                 >
                                   Run Check
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={async () => {
+                                    await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ enabled: !pg.enabled }),
+                                    });
+                                    await loadWorkspaceData(activeWs);
+                                  }}
+                                >
+                                  {pg.enabled ? 'Pause' : 'Resume'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={() => {
+                                    setEditingPageId(pg.id);
+                                    setEditPageCron(pg.schedule_cron ?? '');
+                                    setEditPageWaitSel(pg.wait_for_selector ?? '');
+                                    setEditPageWaitMs(pg.wait_ms != null ? String(pg.wait_ms) : '');
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={async () => {
+                                    await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, { method: 'DELETE' });
+                                    setInfo(`Deleted ${pg.url}`);
+                                    await loadWorkspaceData(activeWs);
+                                  }}
+                                >
+                                  Delete
                                 </button>
                               </td>
                             </tr>
@@ -1456,19 +1633,120 @@ export function App() {
                             <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>
                               Up to {p.maxPages} monitored pages • {p.monthlyAiLimit} AI checks/mo
                             </div>
-                            <button
-                              type="button"
-                              className={isCurrent ? 'secondary sm' : 'primary sm'}
-                              disabled={busy || isCurrent}
-                              onClick={() => {
-                                if (p.key !== 'starter') void handleRazorpayUpgrade(p.key);
-                              }}
-                            >
-                              {isCurrent ? 'Current Plan' : 'Upgrade with Razorpay'}
-                            </button>
+                            <div className="row">
+                              <button
+                                type="button"
+                                className={isCurrent ? 'secondary sm' : 'primary sm'}
+                                disabled={busy || isCurrent}
+                                onClick={() => {
+                                  if (p.key !== 'starter') void handleRazorpayUpgrade(p.key);
+                                }}
+                              >
+                                {isCurrent ? 'Current Plan' : 'One-Time Pass'}
+                              </button>
+                              {p.key !== 'starter' && !isCurrent && (
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    setError(null);
+                                    try {
+                                      const sub = await api.request<{ shortUrl?: string | null; subscriptionId: string }>(
+                                        `/v1/workspaces/${activeWs}/billing/subscribe`,
+                                        { method: 'POST', body: JSON.stringify({ plan: p.key }) },
+                                      );
+                                      if (sub.shortUrl) {
+                                        window.open(sub.shortUrl, '_blank', 'noopener,noreferrer');
+                                      }
+                                      setInfo(`Subscription created: ${sub.subscriptionId}`);
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Subscription failed');
+                                    }
+                                  }}
+                                >
+                                  Subscribe Monthly
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  <div className="card">
+                    <h3 style={{ marginTop: 0 }}>Billing Profile (GSTIN &amp; State)</h3>
+                    <form
+                      className="row"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setError(null);
+                        try {
+                          await api.request(`/v1/workspaces/${activeWs}/billing/profile`, {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              gstin: billingGstin.trim() || null,
+                              billingState: billingState.trim() || null,
+                            }),
+                          });
+                          setInfo('Billing profile saved.');
+                        } catch (err: unknown) {
+                          setError(err instanceof Error ? err.message : 'Failed to save billing profile');
+                        }
+                      }}
+                    >
+                      <input
+                        placeholder="GSTIN (15 chars, optional)"
+                        value={billingGstin}
+                        onChange={(e) => setBillingGstin(e.target.value.toUpperCase())}
+                        maxLength={15}
+                      />
+                      <input
+                        placeholder="Billing State (e.g. Maharashtra)"
+                        value={billingState}
+                        onChange={(e) => setBillingState(e.target.value)}
+                      />
+                      <button type="submit" className="secondary" disabled={busy}>
+                        Save Billing Profile
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="card">
+                    <h3 style={{ marginTop: 0 }}>Invoice History ({billingInvoices.length})</h3>
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Invoice #</th>
+                            <th>Plan</th>
+                            <th>Amount</th>
+                            <th>Issued</th>
+                            <th>PDF</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {billingInvoices.map((inv) => (
+                            <tr key={inv.id}>
+                              <td><code>{inv.invoice_number}</code></td>
+                              <td>{inv.plan}</td>
+                              <td>{(inv.total_paise / 100).toFixed(2)} {inv.currency}</td>
+                              <td>{new Date(inv.issued_at).toLocaleDateString()}</td>
+                              <td>
+                                <a
+                                  href={api.billingInvoicePdfUrl(activeWs, inv.id)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  Download PDF
+                                </a>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 </div>
@@ -1478,6 +1756,44 @@ export function App() {
                 <>
                   <div className="card" style={{ marginBottom: 18 }}>
                     <h3 style={{ marginTop: 0 }}>Workspace Members ({members.length})</h3>
+                    <form
+                      className="row"
+                      style={{ marginBottom: 14 }}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setError(null);
+                        try {
+                          await api.request(`/v1/workspaces/${activeWs}/members`, {
+                            method: 'POST',
+                            body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+                          });
+                          setInviteEmail('');
+                          setInfo('Workspace member added.');
+                          await loadWorkspaceData(activeWs);
+                        } catch (err: unknown) {
+                          setError(err instanceof Error ? err.message : 'Failed to add member');
+                        }
+                      }}
+                    >
+                      <input
+                        type="email"
+                        placeholder="teammate@company.com"
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                        required
+                      />
+                      <select
+                        value={inviteRole}
+                        onChange={(e) => setInviteRole(e.target.value as 'member' | 'admin' | 'owner')}
+                      >
+                        <option value="member">member</option>
+                        <option value="admin">admin</option>
+                        <option value="owner">owner</option>
+                      </select>
+                      <button type="submit" className="primary" disabled={busy}>
+                        Add Member
+                      </button>
+                    </form>
                     <div className="table-wrap">
                       <table>
                         <thead>
@@ -1485,14 +1801,54 @@ export function App() {
                             <th>User ID</th>
                             <th>Role</th>
                             <th>Joined</th>
+                            <th>Action</th>
                           </tr>
                         </thead>
                         <tbody>
                           {members.map((m) => (
                             <tr key={m.user_id}>
                               <td><code>{m.user_id}</code></td>
-                              <td><span className="badge indigo">{m.role}</span></td>
+                              <td>
+                                <select
+                                  value={m.role}
+                                  onChange={async (e) => {
+                                    setError(null);
+                                    try {
+                                      await api.request(`/v1/workspaces/${activeWs}/members/${m.user_id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ role: e.target.value }),
+                                      });
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Role update failed');
+                                    }
+                                  }}
+                                >
+                                  <option value="member">member</option>
+                                  <option value="admin">admin</option>
+                                  <option value="owner">owner</option>
+                                </select>
+                              </td>
                               <td>{new Date(m.created_at).toLocaleDateString()}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={async () => {
+                                    setError(null);
+                                    try {
+                                      await api.request(`/v1/workspaces/${activeWs}/members/${m.user_id}`, {
+                                        method: 'DELETE',
+                                      });
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Remove failed');
+                                    }
+                                  }}
+                                >
+                                  Remove
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>

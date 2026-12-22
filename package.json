@@ -13,9 +13,14 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "test": "pnpm -r test",
-    "db:up": "docker compose up -d postgres mailpit",
-    "db:down": "docker compose down",
-    "db:test": "node scripts/db-test.mjs"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:reset": "node scripts/db-reset.mjs",
+    "db:test": "node scripts/db-test.mjs",
+    "preflight": "node scripts/preflight.mjs",
+    "check:prod": "node scripts/check-prod.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
+    "e2e:local": "node scripts/e2e-local.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.22.0",

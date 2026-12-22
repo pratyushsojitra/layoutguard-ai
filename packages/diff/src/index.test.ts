@@ -49,7 +49,7 @@ describe('diff package', () => {
     });
     expect(skip.shouldCallVision).toBe(false);
 
-    const bypass = evaluateStageOneGate({
+    const consoleBypass = evaluateStageOneGate({
       pixelDiffPct: 0.0,
       thresholdPct: 0.5,
       dimensionMismatch: false,
@@ -58,7 +58,19 @@ describe('diff package', () => {
       criticalNetworkFailures: 0,
       missingCriticalSelectors: [],
     });
-    expect(bypass.shouldCallVision).toBe(true);
-    expect(bypass.hasDeterministicCriticalError).toBe(true);
+    expect(consoleBypass.shouldCallVision).toBe(true);
+    expect(consoleBypass.deterministicSeverity).toBe('medium');
+
+    const criticalBypass = evaluateStageOneGate({
+      pixelDiffPct: 0.0,
+      thresholdPct: 0.5,
+      dimensionMismatch: false,
+      domChanged: false,
+      newConsoleErrors: 0,
+      criticalNetworkFailures: 1,
+      missingCriticalSelectors: [],
+    });
+    expect(criticalBypass.shouldCallVision).toBe(true);
+    expect(criticalBypass.hasDeterministicCriticalError).toBe(true);
   });
 });

@@ -199,13 +199,17 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
                             alignItems: 'start',
                           }}
                         >
-                          {auditResult.summary.previews.desktop && (
+                          {auditResult.summary.previews.desktop && auditToken && (
                             <div>
                               <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>
                                 Desktop (1440×900)
                               </div>
                               <img
-                                src={auditResult.summary.previews.desktop}
+                                src={
+                                  auditResult.summary.previews.desktop.startsWith('data:')
+                                    ? auditResult.summary.previews.desktop
+                                    : api.publicAuditPreviewUrl(auditToken, 'desktop')
+                                }
                                 alt="Live desktop capture"
                                 style={{
                                   width: '100%',
@@ -215,13 +219,17 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
                               />
                             </div>
                           )}
-                          {auditResult.summary.previews.mobile && (
+                          {auditResult.summary.previews.mobile && auditToken && (
                             <div>
                               <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>
                                 Mobile (390×844)
                               </div>
                               <img
-                                src={auditResult.summary.previews.mobile}
+                                src={
+                                  auditResult.summary.previews.mobile.startsWith('data:')
+                                    ? auditResult.summary.previews.mobile
+                                    : api.publicAuditPreviewUrl(auditToken, 'mobile')
+                                }
                                 alt="Live mobile capture"
                                 style={{
                                   width: '100%',
@@ -405,13 +413,13 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
                   $29<span>/month</span>
                 </div>
                 <ul className="feature-list">
-                  <li>✓ 2 client projects • 20 monitored URLs</li>
-                  <li>✓ Daily Desktop + Mobile checks</li>
-                  <li>✓ 100 Vision AI analyses / month</li>
-                  <li>✓ Email &amp; Slack webhook alerts</li>
+                  <li>✓ 15 monitored URLs (Starter Free: 3 URLs, 7-day retention)</li>
+                  <li>✓ Hourly Desktop + Mobile checks</li>
+                  <li>✓ 500 Vision AI analyses / month</li>
+                  <li>✓ Email, Slack &amp; 90-day retention</li>
                 </ul>
                 <button type="button" className="secondary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
-                  Start Solo Trial
+                  Get Started with Solo
                 </button>
               </div>
 
@@ -424,13 +432,13 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
                   $69<span>/month</span>
                 </div>
                 <ul className="feature-list">
-                  <li>✓ 10 client projects • 60 monitored URLs</li>
+                  <li>✓ 50 monitored URLs • 15-min check frequency</li>
                   <li>✓ White-label printable client QA reports</li>
-                  <li>✓ Sitemap bulk import + 300 AI analyses</li>
-                  <li>✓ Deploy webhooks + team RBAC</li>
+                  <li>✓ Sitemap bulk import + 2,000 AI analyses</li>
+                  <li>✓ Deploy webhooks, team RBAC &amp; 90-day retention</li>
                 </ul>
                 <button type="button" className="primary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
-                  Start Agency Trial
+                  Get Started with Agency
                 </button>
               </div>
 
@@ -440,13 +448,13 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
                   $129<span>/month</span>
                 </div>
                 <ul className="feature-list">
-                  <li>✓ Unlimited projects • 150 monitored URLs</li>
+                  <li>✓ 150 monitored URLs • 5-min check frequency</li>
                   <li>✓ Priority scheduled + CI/CD checks</li>
-                  <li>✓ 600 Vision AI analyses / month</li>
-                  <li>✓ 90-day incident evidence retention</li>
+                  <li>✓ 6,000 Vision AI analyses / month</li>
+                  <li>✓ 90-day incident &amp; artifact retention</li>
                 </ul>
                 <button type="button" className="secondary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
-                  Start Team Trial
+                  Get Started with Team
                 </button>
               </div>
             </div>
