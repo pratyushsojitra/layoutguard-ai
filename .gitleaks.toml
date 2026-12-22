@@ -1,0 +1,11 @@
+title = "LayoutGuard AI Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist deterministic test fixtures and mock keys in test files"
+paths = [
+  '''^tests/''',
+  '''\.test\.ts$''',
+]
