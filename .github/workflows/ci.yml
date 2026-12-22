@@ -64,16 +64,17 @@ jobs:
           pnpm db:setup
           pnpm db:test
 
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
       - name: Unit tests
         run: pnpm test
 
       - name: Real-DB Integration tests
         run: pnpm test:integration
 
-      - name: Install Playwright Chromium & run browser tests
-        run: |
-          pnpm exec playwright install --with-deps chromium
-          pnpm --filter @layoutguard/browser test
+      - name: Browser tests
+        run: pnpm --filter @layoutguard/browser test
 
       - name: Audit dependencies
         continue-on-error: true
