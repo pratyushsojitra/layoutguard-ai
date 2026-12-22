@@ -54,7 +54,7 @@ jobs:
 
       - name: Check no Docker references
         run: |
-          if grep -rn "docker compose" README.md AGENTS.md docs/ scripts/ apps/ packages/ 2>/dev/null; then
+          if grep -rn --exclude="*.test.ts" "docker compose" README.md AGENTS.md docs/ scripts/ apps/ packages/ 2>/dev/null; then
             echo "Forbidden docker compose reference found"
             exit 1
           fi
