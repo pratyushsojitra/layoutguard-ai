@@ -66,7 +66,8 @@ jobs:
 
       - name: Install Playwright Chromium
         run: |
-          pnpm --filter @layoutguard/browser exec playwright install --with-deps chromium
+          node packages/browser/node_modules/playwright/cli.js install chromium
+          node packages/browser/node_modules/playwright/cli.js install-deps chromium || true
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Unit tests
