@@ -91,8 +91,13 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
       const wid = req.params.wid ?? '';
       const auth = req.auth!;
       const data = await withTenant(pool, auth.userId, wid, async (client) => {
-        const wsRes = await client.query<{ plan: string; monthly_ai_limit: number }>(
-          'SELECT plan, monthly_ai_limit FROM app.workspaces WHERE id = $1',
+        const wsRes = await client.query<{
+          plan: string;
+          monthly_ai_limit: number;
+          gstin: string | null;
+          billing_state: string | null;
+        }>(
+          'SELECT plan, monthly_ai_limit, gstin, billing_state FROM app.workspaces WHERE id = $1',
           [wid],
         );
         const pagesRes = await client.query<{ count: string }>(
@@ -126,6 +131,8 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
           maxPages: limits.maxPages,
           pagesUsed: Number(pagesRes.rows[0]?.count ?? '0'),
           monthlyAiLimit: wsRes.rows[0]?.monthly_ai_limit ?? limits.monthlyAiLimit,
+          gstin: wsRes.rows[0]?.gstin ?? null,
+          billingState: wsRes.rows[0]?.billing_state ?? null,
           razorpayConfigured: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
           razorpayKeyId: env.RAZORPAY_KEY_ID ?? null,
           plans: [PLAN_CATALOG.solo, PLAN_CATALOG.agency, PLAN_CATALOG.team],
@@ -400,7 +407,7 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
       const body = req.body as { gstin?: string | null; billingState: string };
       await withTenant(pool, auth.userId, wid, async (client) => {
         await client.query(
-          `UPDATE app.workspaces SET gstin = COALESCE($2, gstin), billing_state = $3 WHERE id = $1`,
+          `UPDATE app.workspaces SET gstin = $2, billing_state = $3 WHERE id = $1`,
           [wid, body.gstin ?? null, body.billingState],
         );
       });

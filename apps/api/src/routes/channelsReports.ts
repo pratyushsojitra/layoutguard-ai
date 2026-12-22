@@ -526,8 +526,18 @@ export function createChannelsReportsRouter(
       res.status(404).json({ error: { code: 'not_found', message: 'Audit preview not found', requestId: req.id } });
       return;
     }
-    const key = row.summary?.previews?.[viewport] ?? `public-audits/${row.id}/${viewport}.jpg`;
-    const buf = await artifacts.getObject(key);
+    const expectedPrefix = `public-audits/${row.id}/`;
+    const candidateKey = row.summary?.previews?.[viewport];
+    const key =
+      candidateKey && candidateKey.startsWith(expectedPrefix)
+        ? candidateKey
+        : `public-audits/${row.id}/${viewport}.jpg`;
+    let buf: Buffer | null = null;
+    try {
+      buf = await artifacts.getObject(key);
+    } catch {
+      buf = null;
+    }
     if (!buf) {
       res.status(404).json({ error: { code: 'not_found', message: 'Preview image not found', requestId: req.id } });
       return;

@@ -14,6 +14,8 @@ export interface BillingSummary {
   maxPages: number;
   pagesUsed: number;
   monthlyAiLimit: number;
+  gstin?: string | null;
+  billingState?: string | null;
   razorpayConfigured: boolean;
   razorpayKeyId: string | null;
   plans: BillingPlanInfo[];

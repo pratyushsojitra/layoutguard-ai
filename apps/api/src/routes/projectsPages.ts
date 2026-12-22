@@ -193,6 +193,7 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
           [wid],
         );
         const quota = quotaRes.rows[0];
+        let nextRunAt: Date | null = null;
         if (quota) {
           const limits = getPlanLimits(quota.plan);
           if (quota.page_count >= limits.maxPages) {
@@ -203,6 +204,7 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
             if (!cronCheck.valid) {
               return { cronInvalid: true as const, message: cronCheck.error ?? 'Invalid schedule interval' };
             }
+            nextRunAt = cronCheck.nextRunAt ?? null;
           }
         }
         const created = await createMonitoredPageWithBaselineJob(client, {
@@ -212,6 +214,7 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
           normalizedUrl,
           label: body.label ?? null,
           scheduleCron: body.scheduleCron ?? null,
+          nextRunAt,
           timezone: body.timezone,
           maskSelectors: body.maskSelectors,
           criticalSelectors: body.criticalSelectors,
@@ -530,6 +533,15 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
     }
 
     const result = await withTenant(pool, auth.userId, wid, async (client) => {
+      const enabledRes = await client.query<{ enabled_pages: number }>(
+        'SELECT count(*)::int AS enabled_pages FROM app.monitored_pages WHERE project_id = $1 AND enabled = true',
+        [pid],
+      );
+      const enabledPages = enabledRes.rows[0]?.enabled_pages ?? 0;
+      if (enabledPages === 0) {
+        return { quotaError: null, enqueued: { queued: 0 } };
+      }
+
       const q = await client.query<{ plan: string; manual_today: number; checks_month: number }>(
         `SELECT w.plan,
                 (SELECT count(*)::int FROM app.check_runs r
@@ -545,11 +557,17 @@ export function createProjectsPagesRouter(pool: Pool, env: AppEnv): Router {
       const row = q.rows[0];
       if (row) {
         const limits = getPlanLimits(row.plan);
-        if (row.manual_today >= limits.maxManualRunsPerDay) {
-          return { quotaError: `Daily manual run limit (${limits.maxManualRunsPerDay}) reached for ${limits.label}.` };
+        if (row.manual_today + enabledPages > limits.maxManualRunsPerDay) {
+          const remaining = Math.max(0, limits.maxManualRunsPerDay - row.manual_today);
+          return {
+            quotaError: `Daily manual run limit (${limits.maxManualRunsPerDay}) exceeded: ${remaining} remaining, ${enabledPages} pages requested for ${limits.label}.`,
+          };
         }
-        if (row.checks_month >= limits.maxChecksPerMonth) {
-          return { quotaError: `Monthly check limit (${limits.maxChecksPerMonth}) reached for ${limits.label}.` };
+        if (row.checks_month + enabledPages > limits.maxChecksPerMonth) {
+          const remaining = Math.max(0, limits.maxChecksPerMonth - row.checks_month);
+          return {
+            quotaError: `Monthly check limit (${limits.maxChecksPerMonth}) exceeded: ${remaining} remaining, ${enabledPages} pages requested for ${limits.label}.`,
+          };
         }
       }
       const enqueued = await enqueueAllProjectChecks(client, wid, pid);

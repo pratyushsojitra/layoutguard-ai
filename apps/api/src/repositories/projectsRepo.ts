@@ -8,6 +8,7 @@ export interface CreatePageInput {
   normalizedUrl: string;
   label: string | null;
   scheduleCron: string | null;
+  nextRunAt: Date | null;
   timezone: string;
   maskSelectors: string[];
   criticalSelectors: string[];
@@ -99,7 +100,7 @@ export async function createMonitoredPageWithBaselineJob(
   const pageRes = await client.query<{ id: string }>(
     `INSERT INTO app.monitored_pages
        (workspace_id, project_id, url, normalized_url, label, schedule_cron, next_run_at, timezone, mask_selectors, critical_selectors, threshold_pct, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 IS NOT NULL THEN now() + interval '24 hours' ELSE NULL END, $7, $8::jsonb, $9::jsonb, $10, $11)
+     VALUES ($1, $2, $3, $4, $5, $6, $12::timestamptz, $7, $8::jsonb, $9::jsonb, $10, $11)
      RETURNING id`,
     [
       input.workspaceId,
@@ -113,6 +114,7 @@ export async function createMonitoredPageWithBaselineJob(
       JSON.stringify(input.criticalSelectors),
       input.thresholdPct,
       input.approvedBy,
+      input.nextRunAt ? input.nextRunAt.toISOString() : null,
     ],
   );
   const pageId = pageRes.rows[0]?.id;

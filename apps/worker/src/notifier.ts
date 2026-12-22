@@ -38,12 +38,28 @@ export function nextRetryDelaySeconds(attempts: number, jitterFactor = 1): numbe
   return Math.round(base * Math.max(0.5, Math.min(1.5, jitterFactor)));
 }
 
+export function computeNextUtcDigestTime(now = new Date()): Date {
+  const todayEight = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 8, 0, 0, 0),
+  );
+  if (now.getTime() < todayEight.getTime()) {
+    return todayEight;
+  }
+  return new Date(todayEight.getTime() + 24 * 3600_000);
+}
+
 interface ClaimedNotification {
   id: string;
   workspace_id: string;
   incident_id: string;
   channel_id: string;
-  payload: { title?: string; summary?: string; severity?: string; pageUrl?: string };
+  payload: {
+    title?: string;
+    summary?: string;
+    severity?: string;
+    pageUrl?: string;
+    digestDeferred?: boolean;
+  };
   attempts: number;
 }
 
@@ -97,14 +113,17 @@ export async function processNotificationOutbox(pool: Pool, env: AppEnv): Promis
       }
 
       const utcHour = new Date().getUTCHours();
-      if (ch.kind === 'email' && ch.digest_enabled && notif.attempts <= 1 && utcHour !== 8) {
+      if (ch.kind === 'email' && ch.digest_enabled && !notif.payload.digestDeferred && utcHour !== 8) {
+        const nextDigest = computeNextUtcDigestTime();
         await pool.query(
           `UPDATE app.notifications
            SET status = 'retry',
-               next_attempt_at = date_trunc('day', now() AT TIME ZONE 'UTC') + interval '1 day 8 hours',
+               attempts = GREATEST(0, attempts - 1),
+               payload = payload || '{"digestDeferred":true}'::jsonb,
+               next_attempt_at = $2::timestamptz,
                lease_expires_at = NULL
            WHERE id = $1`,
-          [notif.id],
+          [notif.id, nextDigest.toISOString()],
         );
         continue;
       }

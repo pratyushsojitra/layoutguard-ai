@@ -161,6 +161,8 @@ export function App() {
         setMembers(mem);
         setAuditLogs(logs);
         setBilling(bill);
+        setBillingGstin(bill?.gstin ?? '');
+        setBillingState(bill?.billingState ?? '');
         setBillingInvoices(hist.invoices);
         if (p[0]) {
           if (!targetPid) setTargetPid(p[0].id);
@@ -1687,11 +1689,12 @@ export function App() {
                           await api.request(`/v1/workspaces/${activeWs}/billing/profile`, {
                             method: 'POST',
                             body: JSON.stringify({
-                              gstin: billingGstin.trim() || null,
-                              billingState: billingState.trim() || null,
+                              gstin: billingGstin.trim() ? billingGstin.trim().toUpperCase() : null,
+                              billingState: billingState.trim(),
                             }),
                           });
                           setInfo('Billing profile saved.');
+                          await loadWorkspaceData(activeWs);
                         } catch (err: unknown) {
                           setError(err instanceof Error ? err.message : 'Failed to save billing profile');
                         }
@@ -1707,6 +1710,8 @@ export function App() {
                         placeholder="Billing State (e.g. Maharashtra)"
                         value={billingState}
                         onChange={(e) => setBillingState(e.target.value)}
+                        required
+                        minLength={2}
                       />
                       <button type="submit" className="secondary" disabled={busy}>
                         Save Billing Profile
