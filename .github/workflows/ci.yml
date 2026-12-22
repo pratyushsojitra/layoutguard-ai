@@ -65,7 +65,9 @@ jobs:
           pnpm db:test
 
       - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: |
+          pnpm --filter @layoutguard/browser exec playwright install --with-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Unit tests
         run: pnpm test
