@@ -29,7 +29,7 @@ services:
       - key: VISION_PROVIDER
         value: gemini
       - key: VISION_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: EMAIL_PROVIDER
         value: resend
       - key: EMAIL_FROM
