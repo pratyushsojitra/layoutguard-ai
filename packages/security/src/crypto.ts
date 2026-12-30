@@ -86,3 +86,55 @@ export function constantTimeEqual(a: string | Buffer, b: string | Buffer): boole
   }
   return timingSafeEqual(bufA, bufB);
 }
+
+/**
+ * Verifies a Standard Webhooks signature header (webhook-id, webhook-timestamp, webhook-signature)
+ * used by Dodo Payments and other Standard Webhooks providers.
+ */
+export function verifyStandardWebhookSignature(
+  rawBody: Buffer,
+  headers: {
+    webhookId?: string | undefined;
+    webhookTimestamp?: string | undefined;
+    webhookSignature?: string | undefined;
+  },
+  secret: string,
+  toleranceSeconds = 300,
+): boolean {
+  const { webhookId, webhookTimestamp, webhookSignature } = headers;
+  if (!webhookId || !webhookTimestamp || !webhookSignature || !secret) {
+    return false;
+  }
+
+  const tsNum = Number(webhookTimestamp.trim());
+  if (!Number.isFinite(tsNum) || !Number.isInteger(tsNum)) {
+    return false;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSec - tsNum) > toleranceSeconds) {
+    return false;
+  }
+
+  const keyBytes = secret.startsWith('whsec_')
+    ? Buffer.from(secret.slice(6), 'base64')
+    : Buffer.from(secret, 'utf8');
+  if (keyBytes.byteLength === 0) {
+    return false;
+  }
+
+  const signedPayload = `${webhookId}.${webhookTimestamp}.${rawBody.toString('utf8')}`;
+  const expectedSig = createHmac('sha256', keyBytes).update(signedPayload).digest('base64');
+
+  const candidates = webhookSignature.trim().split(/\s+/);
+  for (const entry of candidates) {
+    const commaIdx = entry.indexOf(',');
+    if (commaIdx <= 0) continue;
+    const version = entry.slice(0, commaIdx);
+    const sig = entry.slice(commaIdx + 1);
+    if (version !== 'v1' || !sig) continue;
+    if (constantTimeEqual(sig, expectedSig)) {
+      return true;
+    }
+  }
+  return false;
+}

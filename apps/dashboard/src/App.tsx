@@ -13,8 +13,13 @@ import {
 } from './api.js';
 import { DiffViewer } from './DiffViewer.js';
 import { LandingPage } from './LandingPage.js';
+import { isLegalRoute, LegalPage, type LegalRoutePath } from './LegalPages.js';
 
-const api = new ApiClient(import.meta.env.VITE_API_ORIGIN ?? 'http://localhost:3001');
+const API_ORIGIN =
+  import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.PROD ? '' : 'http://localhost:3001');
+const DEMO_EMAIL = import.meta.env.VITE_DEMO_EMAIL ?? '';
+const DEMO_PASSWORD = import.meta.env.VITE_DEMO_PASSWORD ?? '';
+const api = new ApiClient(API_ORIGIN);
 
 type TabKey =
   | 'overview'
@@ -33,11 +38,47 @@ const NOISE_PRESETS: Array<{ label: string; selector: string }> = [
   { label: '+ Carousels', selector: '.slick-slider, .swiper-wrapper' },
 ];
 
+function slugifyWorkspaceName(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+function formatRunStatus(status: string): { label: string; tone: 'ok' | 'danger' | 'indigo' } {
+  switch (status) {
+    case 'regression':
+      return { label: 'Issue Found', tone: 'danger' };
+    case 'failed':
+      return { label: 'Scan Error', tone: 'danger' };
+    case 'baseline_created':
+      return { label: 'Baseline Saved', tone: 'indigo' };
+    case 'passed':
+      return { label: 'All Clear', tone: 'ok' };
+    case 'analysis_skipped_quota':
+    case 'skipped_quota':
+      return { label: 'Quota Limit', tone: 'danger' };
+    case 'queued':
+      return { label: 'Queued', tone: 'indigo' };
+    case 'running':
+      return { label: 'Scanning...', tone: 'indigo' };
+    default:
+      return { label: status, tone: 'ok' };
+  }
+}
+
 export function App() {
   const [user, setUser] = useState<{ id: string; email: string; displayName: string } | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [activeWs, setActiveWs] = useState<string>('');
   const [tab, setTab] = useState<TabKey>('overview');
+  const [legalPath, setLegalPath] = useState<LegalRoutePath | null>(() =>
+    typeof window !== 'undefined' && isLegalRoute(window.location.pathname)
+      ? window.location.pathname
+      : null,
+  );
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState<
     'login' | 'signup' | 'forgot' | 'reset' | 'check_email' | 'reset_sent'
@@ -68,6 +109,14 @@ export function App() {
   const [diffs, setDiffs] = useState<VisualDiffItem[]>([]);
   const [reportLink, setReportLink] = useState<string | null>(null);
   const [newWebhookUrl, setNewWebhookUrl] = useState<string | null>(null);
+
+  // Quick-Start 1-click onboarding state
+  const [showQuickMonitor, setShowQuickMonitor] = useState(false);
+  const [quickUrl, setQuickUrl] = useState('');
+  const [quickSchedule, setQuickSchedule] = useState('0 9 * * *');
+  const [quickAlertEmail, setQuickAlertEmail] = useState(true);
+  const [quickAuthorized, setQuickAuthorized] = useState(true);
+  const [firstSiteUrl, setFirstSiteUrl] = useState('');
 
   // Create forms
   const [wsName, setWsName] = useState('');
@@ -176,6 +225,7 @@ export function App() {
   );
 
   useEffect(() => {
+    void fetch(`${API_ORIGIN}/healthz`).catch(() => {});
     void loadMe();
     void api
       .request<{ google: boolean }>('/v1/auth/providers')
@@ -197,6 +247,13 @@ export function App() {
           ? 'Google Sign-In is not configured yet (set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET).'
           : 'Google Sign-In could not be completed. Please try again.',
       );
+      window.history.replaceState({}, '', '/');
+      return;
+    }
+
+    if (params.get('billing') === 'success') {
+      setTab('billing');
+      setInfo('Payment completed! Plan updates apply automatically once webhook confirmation arrives.');
       window.history.replaceState({}, '', '/');
       return;
     }
@@ -229,6 +286,26 @@ export function App() {
       window.history.replaceState({}, '', '/');
     }
   }, []);
+
+  useEffect(() => {
+    const handlePop = () => {
+      const p = window.location.pathname;
+      setLegalPath(isLegalRoute(p) ? p : null);
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
+
+  function navigateLegal(path: LegalRoutePath) {
+    window.history.pushState({}, '', path);
+    setLegalPath(path);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function backFromLegal() {
+    window.history.pushState({}, '', '/');
+    setLegalPath(null);
+  }
 
   useEffect(() => {
     if (activeWs) void loadWorkspaceData(activeWs);
@@ -325,21 +402,106 @@ export function App() {
     }
   }
 
+  async function setupQuickWebsite(
+    wid: string,
+    urlInput: string,
+    scheduleCron: string,
+    sendAlerts: boolean,
+  ): Promise<void> {
+    const parsed = new URL(urlInput.trim());
+    const origin = parsed.origin;
+    const hostLabel = parsed.hostname.replace(/^www\./, '');
+
+    const existingProjects = await api.request<ProjectItem[]>(`/v1/workspaces/${wid}/projects`);
+    let projectId = existingProjects.find((p) => p.site_origin === origin)?.id;
+    if (!projectId) {
+      const createdProj = await api.request<{ id: string }>(`/v1/workspaces/${wid}/projects`, {
+        method: 'POST',
+        body: JSON.stringify({ name: hostLabel, siteOrigin: origin }),
+      });
+      projectId = createdProj.id;
+    }
+
+    const createdPage = await api.request<{ id: string }>(
+      `/v1/workspaces/${wid}/projects/${projectId}/pages`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          url: parsed.toString(),
+          authorizedTarget: true,
+          thresholdPct: 0.5,
+        }),
+      },
+    );
+
+    if (scheduleCron && scheduleCron !== '0 9 * * *') {
+      await api
+        .request(`/v1/workspaces/${wid}/pages/${createdPage.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ scheduleCron }),
+        })
+        .catch(() => {});
+    }
+
+    if (sendAlerts && user?.email) {
+      const existingChannels = await api.request<ChannelItem[]>(`/v1/workspaces/${wid}/channels`);
+      if (!existingChannels.some((c) => c.kind === 'email')) {
+        await api
+          .request(`/v1/workspaces/${wid}/channels`, {
+            method: 'POST',
+            body: JSON.stringify({
+              kind: 'email',
+              name: 'Account Email Alerts',
+              email: user.email,
+            }),
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
   async function handleCreateWorkspace(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
+      const finalSlug = wsSlug.trim() || slugifyWorkspaceName(wsName) || `ws-${Date.now()}`;
       const ws = await api.request<{ id: string }>('/v1/workspaces', {
         method: 'POST',
-        body: JSON.stringify({ name: wsName, slug: wsSlug }),
+        body: JSON.stringify({ name: wsName.trim(), slug: finalSlug }),
       });
+      if (firstSiteUrl.trim()) {
+        await setupQuickWebsite(ws.id, firstSiteUrl, quickSchedule, true);
+        setFirstSiteUrl('');
+        setInfo('Workspace created and first baseline scan queued!');
+      } else {
+        setInfo('Workspace created! Paste a website URL below to start monitoring.');
+      }
       setWsName('');
       setWsSlug('');
       await loadMe();
       setActiveWs(ws.id);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Workspace creation failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleQuickMonitor(e: FormEvent) {
+    e.preventDefault();
+    if (!activeWs || !quickAuthorized) return;
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      await setupQuickWebsite(activeWs, quickUrl, quickSchedule, quickAlertEmail);
+      setQuickUrl('');
+      setShowQuickMonitor(false);
+      setInfo('Website added and first Desktop + Mobile scan queued! Results will appear below.');
+      await loadWorkspaceData(activeWs);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to start website monitoring');
     } finally {
       setBusy(false);
     }
@@ -524,7 +686,8 @@ export function App() {
         method: 'POST',
         body: JSON.stringify({ projectId, days: 30 }),
       });
-      setReportLink(`${import.meta.env.VITE_API_ORIGIN ?? 'http://localhost:3001'}/r/${res.shareToken}`);
+      const publicBase = API_ORIGIN || window.location.origin;
+      setReportLink(`${publicBase}/r/${res.shareToken}`);
       setTab('reports');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to generate report');
@@ -604,6 +767,16 @@ export function App() {
     }
   }
 
+  if (legalPath) {
+    return (
+      <LegalPage
+        path={legalPath}
+        onNavigate={navigateLegal}
+        onBackHome={backFromLegal}
+      />
+    );
+  }
+
   if (!user) {
     if (!showAuth) {
       return (
@@ -613,6 +786,7 @@ export function App() {
             setAuthMode(mode);
             setShowAuth(true);
           }}
+          onOpenLegal={navigateLegal}
         />
       );
     }
@@ -676,8 +850,7 @@ export function App() {
                     );
                     return;
                   }
-                  const apiOrigin = import.meta.env.VITE_API_ORIGIN ?? 'http://localhost:3001';
-                  window.location.href = `${apiOrigin}/v1/auth/google`;
+                  window.location.href = `${API_ORIGIN}/v1/auth/google`;
                 }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -829,18 +1002,52 @@ export function App() {
             </form>
           )}
           {authMode === 'login' && (
-            <div style={{ marginTop: 10, textAlign: 'right' }}>
-              <button
-                type="button"
-                className="secondary sm"
-                onClick={() => {
-                  setError(null);
-                  setInfo(null);
-                  setAuthMode('forgot');
-                }}
-              >
-                Forgot password?
-              </button>
+            <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+              {DEMO_EMAIL && DEMO_PASSWORD && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  style={{ width: '100%', fontWeight: 600 }}
+                  onClick={() => {
+                    setError(null);
+                    setInfo(null);
+                    setBusy(true);
+                    void api
+                      .request<{ user: { id: string; email: string; displayName: string }; csrfToken: string }>(
+                        '/v1/auth/login',
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({ email: DEMO_EMAIL, password: DEMO_PASSWORD }),
+                        },
+                      )
+                      .then(async (res) => {
+                        api.setCsrfToken(res.csrfToken);
+                        setUser(res.user);
+                        await loadMe();
+                      })
+                      .catch((err: unknown) => {
+                        setError(err instanceof Error ? err.message : 'Demo login failed');
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  {busy ? 'Loading Demo…' : '1-Click Live Demo Sign In'}
+                </button>
+              )}
+              <div style={{ textAlign: 'right' }}>
+                <button
+                  type="button"
+                  className="secondary sm"
+                  onClick={() => {
+                    setError(null);
+                    setInfo(null);
+                    setAuthMode('forgot');
+                  }}
+                >
+                  Forgot password?
+                </button>
+              </div>
             </div>
           )}
           {error && <p className="error">{error}</p>}
@@ -924,8 +1131,15 @@ export function App() {
               </span>
             )}
           </div>
-          <button type="button" className="primary sm" onClick={() => setTab('projects')}>
-            + Add Target URL
+          <button
+            type="button"
+            className="primary sm"
+            onClick={() => {
+              setTab('overview');
+              setShowQuickMonitor(true);
+            }}
+          >
+            + Monitor Website
           </button>
         </header>
 
@@ -948,18 +1162,136 @@ export function App() {
           )}
 
           {workspaces.length === 0 ? (
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>Create your first agency workspace</h3>
-              <form onSubmit={(e) => void handleCreateWorkspace(e)} className="row">
-                <input placeholder="Agency name" value={wsName} onChange={(e) => setWsName(e.target.value)} required />
-                <input placeholder="slug (e.g. acme-web)" value={wsSlug} onChange={(e) => setWsSlug(e.target.value)} required />
-                <button type="submit" className="primary" disabled={busy}>Create Workspace</button>
+            <div className="card" style={{ maxWidth: 620 }}>
+              <h3 style={{ marginTop: 0 }}>Welcome! Set up your monitoring in 1 step</h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, marginTop: 0 }}>
+                Enter your company or project name and optionally paste the first website URL you want to monitor.
+              </p>
+              <form onSubmit={(e) => void handleCreateWorkspace(e)} style={{ display: 'grid', gap: 12 }}>
+                <div className="row">
+                  <input
+                    style={{ flex: 1, minWidth: 200 }}
+                    placeholder="Company or Agency Name (e.g. Acme Studio)"
+                    value={wsName}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setWsName(nextName);
+                      setWsSlug(slugifyWorkspaceName(nextName));
+                    }}
+                    required
+                  />
+                  <input
+                    style={{ width: 180 }}
+                    placeholder="workspace-url-id"
+                    value={wsSlug}
+                    onChange={(e) => setWsSlug(e.target.value)}
+                    required
+                  />
+                </div>
+                <input
+                  type="url"
+                  placeholder="First website URL to scan now (optional, e.g. https://mysite.com)"
+                  value={firstSiteUrl}
+                  onChange={(e) => setFirstSiteUrl(e.target.value)}
+                />
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button type="submit" className="primary" disabled={busy}>
+                    {firstSiteUrl.trim() ? 'Create Workspace & Scan Site' : 'Create Workspace'}
+                  </button>
+                </div>
               </form>
             </div>
           ) : (
             <>
               {tab === 'overview' && (
                 <>
+                  {(pages.length === 0 || showQuickMonitor) && (
+                    <div className="card" style={{ marginBottom: 20, borderColor: 'var(--accent)' }}>
+                      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <h3 style={{ margin: 0 }}>
+                          {pages.length === 0
+                            ? 'Quick Start: Monitor Your First Website in 30 Seconds'
+                            : 'Quick Add Website to Monitor'}
+                        </h3>
+                        {pages.length > 0 && (
+                          <button
+                            type="button"
+                            className="secondary sm"
+                            onClick={() => setShowQuickMonitor(false)}
+                          >
+                            Close
+                          </button>
+                        )}
+                      </div>
+                      <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 0 }}>
+                        Paste any page URL below. We automatically create the project, capture Desktop + Mobile
+                        baselines, and connect alerts—no CSS selectors or cron syntax needed.
+                      </p>
+                      <form onSubmit={(e) => void handleQuickMonitor(e)} style={{ display: 'grid', gap: 12 }}>
+                        <div className="row">
+                          <input
+                            type="url"
+                            style={{ flex: 1, minWidth: 250 }}
+                            placeholder="https://your-website.com/pricing"
+                            value={quickUrl}
+                            onChange={(e) => setQuickUrl(e.target.value)}
+                            required
+                          />
+                          <select
+                            aria-label="Check frequency"
+                            value={quickSchedule}
+                            onChange={(e) => setQuickSchedule(e.target.value)}
+                          >
+                            <option value="0 9 * * *">Check Daily (9:00 AM)</option>
+                            <option value="0 */6 * * *">Check Every 6 Hours (Paid)</option>
+                            <option value="0 * * * *">Check Every Hour (Paid)</option>
+                          </select>
+                        </div>
+                        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                          <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+                            <label className="row" style={{ gap: 6, fontSize: 13 }}>
+                              <input
+                                type="checkbox"
+                                checked={quickAlertEmail}
+                                onChange={(e) => setQuickAlertEmail(e.target.checked)}
+                              />
+                              <span>Email alerts to {user.email}</span>
+                            </label>
+                            <label className="row" style={{ gap: 6, fontSize: 13 }}>
+                              <input
+                                type="checkbox"
+                                checked={quickAuthorized}
+                                onChange={(e) => setQuickAuthorized(e.target.checked)}
+                                required
+                              />
+                              <span>I own or am authorized to monitor this site</span>
+                            </label>
+                          </div>
+                          <button type="submit" className="primary" disabled={busy || !quickAuthorized}>
+                            {busy ? 'Starting...' : 'Start Monitoring & Scan Now'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
+
+                  {pages.length > 0 && (
+                    <div className="card" style={{ marginBottom: 18, padding: '12px 16px' }}>
+                      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                        <div className="row" style={{ gap: 14, flexWrap: 'wrap', fontSize: 13 }}>
+                          <span>{pages.length > 0 ? '✅' : '1️⃣'} Site Added ({pages.length})</span>
+                          <span>{runs.length > 0 ? '✅' : '⏳'} Baseline Scanned ({runs.length})</span>
+                          <span>{channels.length > 0 ? '✅' : '3️⃣'} Alerts Connected ({channels.length})</span>
+                        </div>
+                        {channels.length === 0 && (
+                          <button type="button" className="secondary sm" onClick={() => setTab('channels')}>
+                            Connect Email / Slack Alerts →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid-4" style={{ marginBottom: 20 }}>
                     <div className="card">
                       <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>Client Projects</div>
@@ -1001,24 +1333,27 @@ export function App() {
                           </tr>
                         </thead>
                         <tbody>
-                          {runs.slice(0, 6).map((r) => (
-                            <tr key={r.id}>
-                              <td>
-                                <span className={`badge ${r.status === 'regression' ? 'danger' : 'ok'}`}>
-                                  {r.status}
-                                </span>
-                              </td>
-                              <td>{r.trigger_source}</td>
-                              <td>{r.diagnostics?.loadTimeMs ? `${r.diagnostics.loadTimeMs} ms` : '—'}</td>
-                              <td>{r.pixel_diff_pct ?? '0'}%</td>
-                              <td>{r.ai_called ? r.ai_model : 'Skipped ($0)'}</td>
-                              <td>
-                                <button type="button" className="secondary sm" onClick={() => void openRunDiff(r.id)}>
-                                  Inspect Diff
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
+                          {runs.slice(0, 6).map((r) => {
+                            const st = formatRunStatus(r.status);
+                            return (
+                              <tr key={r.id}>
+                                <td>
+                                  <span className={`badge ${st.tone}`}>
+                                    {st.label}
+                                  </span>
+                                </td>
+                                <td>{r.trigger_source}</td>
+                                <td>{r.diagnostics?.loadTimeMs ? `${r.diagnostics.loadTimeMs} ms` : '—'}</td>
+                                <td>{r.pixel_diff_pct ?? '0'}%</td>
+                                <td>{r.ai_called ? r.ai_model : 'Skipped ($0)'}</td>
+                                <td>
+                                  <button type="button" className="secondary sm" onClick={() => void openRunDiff(r.id)}>
+                                    Inspect Diff
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1357,26 +1692,29 @@ export function App() {
                           </tr>
                         </thead>
                         <tbody>
-                          {runs.map((r) => (
-                            <tr key={r.id}>
-                              <td>
-                                <span className={`badge ${r.status === 'regression' ? 'danger' : 'ok'}`}>
-                                  {r.status}
-                                </span>
-                              </td>
-                              <td>{r.trigger_source}</td>
-                              <td>{r.diagnostics?.loadTimeMs ? `${r.diagnostics.loadTimeMs} ms` : '—'}</td>
-                              <td>{r.pixel_diff_pct ?? '0'}%</td>
-                              <td>{r.dom_changed ? 'changed' : 'same'}</td>
-                              <td>{r.new_console_errors}</td>
-                              <td>{r.ai_called ? r.ai_model : 'Skipped ($0)'}</td>
-                              <td>
-                                <button type="button" className="secondary sm" onClick={() => void openRunDiff(r.id)}>
-                                  Inspect Diff
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
+                          {runs.map((r) => {
+                            const st = formatRunStatus(r.status);
+                            return (
+                              <tr key={r.id}>
+                                <td>
+                                  <span className={`badge ${st.tone}`}>
+                                    {st.label}
+                                  </span>
+                                </td>
+                                <td>{r.trigger_source}</td>
+                                <td>{r.diagnostics?.loadTimeMs ? `${r.diagnostics.loadTimeMs} ms` : '—'}</td>
+                                <td>{r.pixel_diff_pct ?? '0'}%</td>
+                                <td>{r.dom_changed ? 'changed' : 'same'}</td>
+                                <td>{r.new_console_errors}</td>
+                                <td>{r.ai_called ? r.ai_model : 'Skipped ($0)'}</td>
+                                <td>
+                                  <button type="button" className="secondary sm" onClick={() => void openRunDiff(r.id)}>
+                                    Inspect Diff
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1599,11 +1937,41 @@ export function App() {
                   </div>
 
                   <div className="card">
-                    <h3 style={{ marginTop: 0 }}>Upgrade via Razorpay (UPI / Cards / International)</h3>
-                    {!billing?.razorpayConfigured && (
+                    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <h3 style={{ margin: 0 }}>Upgrade Plan (USD via Dodo Payments or INR via Razorpay)</h3>
+                      {billing?.hasDodoCustomer && (
+                        <button
+                          type="button"
+                          className="secondary sm"
+                          disabled={busy}
+                          onClick={async () => {
+                            setError(null);
+                            setBusy(true);
+                            try {
+                              const portal = await api.request<{ link: string }>(
+                                `/v1/workspaces/${activeWs}/billing/dodo/portal`,
+                                { method: 'POST' },
+                              );
+                              if (!portal.link.startsWith('https://')) {
+                                throw new Error('Invalid billing portal URL returned');
+                              }
+                              window.location.href = portal.link;
+                            } catch (err: unknown) {
+                              setError(err instanceof Error ? err.message : 'Unable to open USD billing portal');
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          Manage USD Subscription (Billing Portal)
+                        </button>
+                      )}
+                    </div>
+                    {!billing?.razorpayConfigured && !billing?.dodoConfigured && (
                       <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0 }}>
-                        Add <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in <code>.env</code> to
-                        enable live/test Razorpay checkout.
+                        Configure <code>DODO_API_KEY</code> (USD global billing) or{' '}
+                        <code>RAZORPAY_KEY_ID</code> + <code>RAZORPAY_KEY_SECRET</code> (INR/UPI) in{' '}
+                        <code>.env</code> to enable checkout.
                       </p>
                     )}
                     <div
@@ -1635,16 +2003,43 @@ export function App() {
                             <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>
                               Up to {p.maxPages} monitored pages • {p.monthlyAiLimit} AI checks/mo
                             </div>
-                            <div className="row">
+                            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                              {p.key !== 'starter' && !isCurrent && (
+                                <button
+                                  type="button"
+                                  className="primary sm"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    setError(null);
+                                    setBusy(true);
+                                    try {
+                                      const res = await api.request<{ sessionId: string; checkoutUrl: string }>(
+                                        `/v1/workspaces/${activeWs}/billing/dodo/checkout`,
+                                        { method: 'POST', body: JSON.stringify({ plan: p.key }) },
+                                      );
+                                      if (!res.checkoutUrl.startsWith('https://')) {
+                                        throw new Error('Invalid Dodo checkout URL returned');
+                                      }
+                                      window.location.href = res.checkoutUrl;
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to start Dodo checkout');
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                >
+                                  Pay in USD (Global Cards — Dodo Payments)
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                className={isCurrent ? 'secondary sm' : 'primary sm'}
+                                className="secondary sm"
                                 disabled={busy || isCurrent}
                                 onClick={() => {
                                   if (p.key !== 'starter') void handleRazorpayUpgrade(p.key);
                                 }}
                               >
-                                {isCurrent ? 'Current Plan' : 'One-Time Pass'}
+                                {isCurrent ? 'Current Plan' : 'Pay in INR (Razorpay Pass)'}
                               </button>
                               {p.key !== 'starter' && !isCurrent && (
                                 <button

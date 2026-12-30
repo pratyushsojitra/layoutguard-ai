@@ -74,6 +74,15 @@ export const envSchema = z
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+
+    DODO_ENV: z.enum(['test', 'live']).default('test'),
+    DODO_API_URL: z.string().url().optional(),
+    DODO_API_KEY: z.string().optional(),
+    DODO_WEBHOOK_SECRET: z.string().optional(),
+    DODO_PRODUCT_SOLO_ID: z.string().optional(),
+    DODO_PRODUCT_AGENCY_ID: z.string().optional(),
+    DODO_PRODUCT_TEAM_ID: z.string().optional(),
+    SUPPORT_EMAIL: z.string().email().default('support@layoutguard.ai'),
   })
   .superRefine((env, ctx) => {
     // Enforce secure cookie prefix and HTTPS in production so session cookies cannot be leaked over HTTP.

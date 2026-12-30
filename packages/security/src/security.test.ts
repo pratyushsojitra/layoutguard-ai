@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   constantTimeEqual,
@@ -8,6 +9,7 @@ import {
   randomToken,
   sha256Buffer,
   validateTargetUrl,
+  verifyStandardWebhookSignature,
 } from './index.js';
 
 const TEST_KEY = Buffer.alloc(32, 7).toString('base64');
@@ -116,5 +118,59 @@ describe('SSRF guard', () => {
     });
     expect(result.url.hostname).toBe('example.com');
     expect(result.resolvedIps).toEqual(['93.184.216.34']);
+  });
+});
+
+describe('Standard Webhooks verification', () => {
+  const keyBytes = Buffer.from('dodo-webhook-test-secret-bytes-1234', 'utf8');
+  const whsec = `whsec_${keyBytes.toString('base64')}`;
+
+  function sign(id: string, ts: string, body: Buffer): string {
+    return `v1,${createHmac('sha256', keyBytes).update(`${id}.${ts}.${body.toString('utf8')}`).digest('base64')}`;
+  }
+
+  it('accepts valid signatures and multiple versioned entries', () => {
+    const body = Buffer.from(JSON.stringify({ type: 'subscription.active' }), 'utf8');
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = sign('msg_1', ts, body);
+
+    expect(
+      verifyStandardWebhookSignature(
+        body,
+        { webhookId: 'msg_1', webhookTimestamp: ts, webhookSignature: sig },
+        whsec,
+      ),
+    ).toBe(true);
+
+    expect(
+      verifyStandardWebhookSignature(
+        body,
+        { webhookId: 'msg_1', webhookTimestamp: ts, webhookSignature: `v0,invalid ${sig}` },
+        whsec,
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects tampered body, wrong secret, or expired timestamp', () => {
+    const body = Buffer.from(JSON.stringify({ type: 'subscription.active' }), 'utf8');
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = sign('msg_2', ts, body);
+
+    expect(
+      verifyStandardWebhookSignature(
+        Buffer.from(JSON.stringify({ type: 'subscription.cancelled' }), 'utf8'),
+        { webhookId: 'msg_2', webhookTimestamp: ts, webhookSignature: sig },
+        whsec,
+      ),
+    ).toBe(false);
+
+    const expiredTs = String(Math.floor(Date.now() / 1000) - 600);
+    expect(
+      verifyStandardWebhookSignature(
+        body,
+        { webhookId: 'msg_2', webhookTimestamp: expiredTs, webhookSignature: sign('msg_2', expiredTs, body) },
+        whsec,
+      ),
+    ).toBe(false);
   });
 });

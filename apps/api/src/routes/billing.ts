@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { AppEnv } from '@layoutguard/config';
 import { withTenant } from '@layoutguard/db';
+import { verifyStandardWebhookSignature } from '@layoutguard/security';
 import { getPlanLimits, PLAN_CATALOG, type PaidPlanKey } from '../lib/plans.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody, validateUuidParams } from '../middleware/security.js';
@@ -80,6 +81,13 @@ export function verifyHmacHex(payload: string | Buffer, secret: string, signatur
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
+function resolveDodoApiUrl(env: AppEnv): string {
+  if (env.DODO_API_URL) return env.DODO_API_URL.replace(/\/+$/, '');
+  return env.DODO_ENV === 'live'
+    ? 'https://live.dodopayments.com'
+    : 'https://test.dodopayments.com';
+}
+
 export function createBillingRouter(pool: Pool, env: AppEnv): Router {
   const router = Router();
 
@@ -124,6 +132,13 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
 
         const currentPlan = wsRes.rows[0]?.plan ?? 'starter';
         const limits = getPlanLimits(currentPlan);
+        const dodoCustRes = await client.query<{ has_dodo_customer: boolean }>(
+          `SELECT EXISTS(
+             SELECT 1 FROM app.billing_subscriptions
+             WHERE workspace_id = $1 AND dodo_customer_id IS NOT NULL
+           ) AS has_dodo_customer`,
+          [wid],
+        );
 
         return {
           plan: limits.key,
@@ -135,6 +150,8 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
           billingState: wsRes.rows[0]?.billing_state ?? null,
           razorpayConfigured: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
           razorpayKeyId: env.RAZORPAY_KEY_ID ?? null,
+          dodoConfigured: Boolean(env.DODO_API_KEY),
+          hasDodoCustomer: Boolean(dodoCustRes.rows[0]?.has_dodo_customer),
           plans: [PLAN_CATALOG.solo, PLAN_CATALOG.agency, PLAN_CATALOG.team],
           orders: ordersRes.rows,
         };
@@ -523,6 +540,269 @@ export function createBillingRouter(pool: Pool, env: AppEnv): Router {
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       res.status(500).json({ error: { code: 'webhook_processing_failed', message: (err as Error).message } });
+    } finally {
+      client.release();
+    }
+  });
+
+  router.post(
+    '/v1/workspaces/:wid/billing/dodo/checkout',
+    requireAuth(pool, env),
+    validateUuidParams('wid'),
+    validateBody(createOrderSchema),
+    async (req, res) => {
+      const wid = req.params.wid ?? '';
+      const auth = req.auth!;
+      const { plan } = req.body as { plan: PaidPlanKey };
+
+      const productMap: Record<PaidPlanKey, string | undefined> = {
+        solo: env.DODO_PRODUCT_SOLO_ID,
+        agency: env.DODO_PRODUCT_AGENCY_ID,
+        team: env.DODO_PRODUCT_TEAM_ID,
+      };
+      const productId = productMap[plan];
+      if (!env.DODO_API_KEY || !productId) {
+        res.status(503).json({
+          error: {
+            code: 'dodo_not_configured',
+            message: `Dodo Payments is not configured for plan "${plan}" (set DODO_API_KEY and DODO_PRODUCT_${plan.toUpperCase()}_ID).`,
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      const dodoRes = await fetch(`${resolveDodoApiUrl(env)}/checkouts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.DODO_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          product_cart: [{ product_id: productId, quantity: 1 }],
+          customer: { email: auth.email, name: auth.displayName },
+          return_url: `${env.APP_ORIGIN}/?billing=success`,
+          metadata: { workspaceId: wid, plan },
+        }),
+      });
+
+      if (!dodoRes.ok) {
+        res.status(502).json({
+          error: {
+            code: 'dodo_checkout_failed',
+            message: `Dodo checkout creation failed (${dodoRes.status})`,
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      const data = (await dodoRes.json()) as { session_id?: string; checkout_url?: string };
+      if (!data.session_id || !data.checkout_url) {
+        res.status(502).json({
+          error: {
+            code: 'dodo_invalid_response',
+            message: 'Dodo checkout did not return session_id and checkout_url.',
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      await withTenant(pool, auth.userId, wid, async (client) => {
+        await client.query(
+          `INSERT INTO app.billing_subscriptions
+             (workspace_id, provider, dodo_checkout_session_id, plan, status)
+           VALUES ($1, 'dodo', $2, $3, 'created')
+           ON CONFLICT (dodo_checkout_session_id) WHERE dodo_checkout_session_id IS NOT NULL DO NOTHING`,
+          [wid, data.session_id, plan],
+        );
+      });
+
+      res.status(201).json({
+        data: { sessionId: data.session_id, checkoutUrl: data.checkout_url },
+        requestId: req.id,
+      });
+    },
+  );
+
+  router.post(
+    '/v1/workspaces/:wid/billing/dodo/portal',
+    requireAuth(pool, env),
+    validateUuidParams('wid'),
+    async (req, res) => {
+      const wid = req.params.wid ?? '';
+      const auth = req.auth!;
+      if (!env.DODO_API_KEY) {
+        res.status(503).json({
+          error: {
+            code: 'dodo_not_configured',
+            message: 'Dodo Payments is not configured.',
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      const customerId = await withTenant(pool, auth.userId, wid, async (client) => {
+        const r = await client.query<{ dodo_customer_id: string }>(
+          `SELECT dodo_customer_id
+           FROM app.billing_subscriptions
+           WHERE workspace_id = $1 AND dodo_customer_id IS NOT NULL
+           ORDER BY updated_at DESC
+           LIMIT 1`,
+          [wid],
+        );
+        return r.rows[0]?.dodo_customer_id ?? null;
+      });
+
+      if (!customerId) {
+        res.status(404).json({
+          error: {
+            code: 'no_dodo_customer',
+            message: 'No Dodo Payments customer record found for this workspace.',
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      const portalRes = await fetch(
+        `${resolveDodoApiUrl(env)}/customers/${encodeURIComponent(customerId)}/customer-portal/session`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.DODO_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      if (!portalRes.ok) {
+        res.status(502).json({
+          error: {
+            code: 'dodo_portal_failed',
+            message: `Dodo portal session failed (${portalRes.status})`,
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      const portalData = (await portalRes.json()) as { link?: string };
+      if (!portalData.link) {
+        res.status(502).json({
+          error: {
+            code: 'dodo_invalid_portal_response',
+            message: 'Dodo portal response missing link.',
+            requestId: req.id,
+          },
+        });
+        return;
+      }
+
+      res.json({ data: { link: portalData.link }, requestId: req.id });
+    },
+  );
+
+  router.post('/v1/webhooks/dodo', async (req, res) => {
+    if (!env.DODO_WEBHOOK_SECRET) {
+      res.status(503).json({
+        error: { code: 'webhook_not_configured', message: 'Dodo webhook secret not configured' },
+      });
+      return;
+    }
+
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+    const webhookId = req.header('webhook-id');
+    const webhookTimestamp = req.header('webhook-timestamp');
+    const webhookSignature = req.header('webhook-signature');
+
+    if (
+      !rawBody ||
+      !verifyStandardWebhookSignature(
+        rawBody,
+        { webhookId, webhookTimestamp, webhookSignature },
+        env.DODO_WEBHOOK_SECRET,
+      )
+    ) {
+      res.status(401).json({
+        error: { code: 'invalid_signature', message: 'Invalid Dodo webhook signature' },
+      });
+      return;
+    }
+
+    const payload = req.body as {
+      type?: string;
+      data?: {
+        subscription_id?: string;
+        checkout_session_id?: string;
+        customer_id?: string;
+        customer?: { customer_id?: string };
+        next_billing_date?: string;
+        expires_at?: string;
+        current_period_end?: string;
+      };
+    };
+
+    const eventType = payload.type ?? 'unknown';
+    const d = payload.data ?? {};
+    const subId = d.subscription_id ?? null;
+    const checkoutSessionId = d.checkout_session_id ?? null;
+    const customerId = d.customer?.customer_id ?? d.customer_id ?? null;
+    const periodEnd = d.next_billing_date ?? d.current_period_end ?? d.expires_at ?? null;
+    const dedupeKey = `dodo:${webhookId}`;
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const dedupe = await client.query<{ event_id: string }>(
+        `INSERT INTO app.billing_webhook_events (event_id, event_type)
+         VALUES ($1, $2)
+         ON CONFLICT (event_id) DO NOTHING
+         RETURNING event_id`,
+        [dedupeKey, eventType],
+      );
+      if (dedupe.rows.length === 0) {
+        await client.query('COMMIT');
+        res.json({ received: true, duplicate: true });
+        return;
+      }
+
+      if (eventType === 'subscription.active' || eventType === 'subscription.renewed') {
+        await client.query(
+          'SELECT * FROM app.billing_dodo_activate_subscription($1, $2, $3, $4::timestamptz)',
+          [checkoutSessionId, subId, customerId, periodEnd],
+        );
+      } else if (eventType === 'subscription.cancelled' || eventType === 'subscription.canceled') {
+        if (subId) {
+          await client.query('SELECT app.billing_dodo_cancel_subscription($1)', [subId]);
+        }
+      } else if (
+        eventType === 'subscription.on_hold' ||
+        eventType === 'subscription.failed' ||
+        eventType === 'payment.failed'
+      ) {
+        if (subId) {
+          await client.query('SELECT app.billing_dodo_past_due_subscription($1)', [subId]);
+        }
+      } else if (
+        eventType === 'subscription.expired' ||
+        eventType === 'payment.refunded' ||
+        eventType === 'refund.succeeded'
+      ) {
+        await client.query(
+          'SELECT app.billing_dodo_expire_or_refund_subscription($1, $2, $3)',
+          [subId, customerId, eventType],
+        );
+      }
+
+      await client.query('COMMIT');
+      res.json({ received: true });
+    } catch (err: unknown) {
+      await client.query('ROLLBACK').catch(() => {});
+      const message = err instanceof Error ? err.message : 'Dodo webhook processing failed';
+      res.status(500).json({ error: { code: 'webhook_processing_failed', message } });
     } finally {
       client.release();
     }

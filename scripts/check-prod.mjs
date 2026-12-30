@@ -35,13 +35,25 @@ async function main() {
   await store.getObject(probe);
   await store.deleteObject(probe);
 
-  if (!env.RAZORPAY_WEBHOOK_SECRET) throw new Error('RAZORPAY_WEBHOOK_SECRET is required');
+  if (!env.RAZORPAY_WEBHOOK_SECRET && !env.DODO_WEBHOOK_SECRET) {
+    throw new Error('At least one billing webhook secret (RAZORPAY_WEBHOOK_SECRET or DODO_WEBHOOK_SECRET) is required');
+  }
   if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
     const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
     const rzp = await fetch('https://api.razorpay.com/v1/orders?count=1', {
       headers: { Authorization: `Basic ${auth}` },
     });
     if (!rzp.ok) throw new Error(`Razorpay credential check failed: ${rzp.status}`);
+  }
+  if (env.DODO_API_KEY && env.DODO_WEBHOOK_SECRET) {
+    const dodoBase = (
+      env.DODO_API_URL ??
+      (env.DODO_ENV === 'live' ? 'https://live.dodopayments.com' : 'https://test.dodopayments.com')
+    ).replace(/\/+$/, '');
+    const dodo = await fetch(`${dodoBase}/products?page_size=1`, {
+      headers: { Authorization: `Bearer ${env.DODO_API_KEY}` },
+    });
+    if (!dodo.ok) throw new Error(`Dodo Payments credential check failed: ${dodo.status}`);
   }
 
   if (process.env.PREFLIGHT_EMAIL_TO && env.EMAIL_PROVIDER === 'resend' && env.EMAIL_API_KEY) {

@@ -95,12 +95,16 @@ export function createAuthRouter(pool: Pool, env: AppEnv, mailer: EmailSender): 
         ]);
 
         const verifyUrl = `${env.APP_ORIGIN}/verify-email?token=${encodeURIComponent(rawToken)}`;
-        await mailer.send({
-          to: email,
-          subject: 'Verify your LayoutGuard AI account',
-          text: `Verify your email: ${verifyUrl}`,
-          html: `<p>Hello ${escapeHtml(displayName)},</p><p>Verify your email: <a href="${escapeHtml(verifyUrl)}">Verify Account</a></p>`,
-        });
+        try {
+          await mailer.send({
+            to: email,
+            subject: 'Verify your LayoutGuard AI account',
+            text: `Verify your email: ${verifyUrl}`,
+            html: `<p>Hello ${escapeHtml(displayName)},</p><p>Verify your email: <a href="${escapeHtml(verifyUrl)}">Verify Account</a></p>`,
+          });
+        } catch (mailErr) {
+          req.log.warn({ err: mailErr }, 'signup_verification_email_failed');
+        }
       }
 
       res.status(202).json({
@@ -247,12 +251,16 @@ export function createAuthRouter(pool: Pool, env: AppEnv, mailer: EmailSender): 
         ]);
 
         const resetUrl = `${env.APP_ORIGIN}/reset-password?token=${encodeURIComponent(rawToken)}`;
-        await mailer.send({
-          to: email,
-          subject: 'Reset your LayoutGuard AI password',
-          text: `Reset password: ${resetUrl}`,
-          html: `<p>Reset your password: <a href="${escapeHtml(resetUrl)}">Reset Password</a></p>`,
-        });
+        try {
+          await mailer.send({
+            to: email,
+            subject: 'Reset your LayoutGuard AI password',
+            text: `Reset password: ${resetUrl}`,
+            html: `<p>Reset your password: <a href="${escapeHtml(resetUrl)}">Reset Password</a></p>`,
+          });
+        } catch (mailErr) {
+          req.log.warn({ err: mailErr }, 'forgot_password_email_failed');
+        }
       }
 
       res.status(202).json({

@@ -93,6 +93,7 @@ export function createRunsIncidentsRouter(
       const bytes = await artifacts.getObject(key);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.send(bytes);
     },
   );

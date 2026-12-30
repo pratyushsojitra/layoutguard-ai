@@ -40,6 +40,12 @@ async function main() {
   try {
     let rolesSql = readFileSync(resolve('database/migrations/0000_roles.sql'), 'utf8');
     rolesSql = rolesSql.replaceAll('DATABASE layoutguard', `DATABASE "${targetDb.replaceAll('"', '""')}"`);
+    // On managed Postgres (e.g. Neon) the admin role is not a superuser, so grant ra_migrator
+    // membership to current_user right before CREATE SCHEMA ... AUTHORIZATION ra_migrator.
+    rolesSql = rolesSql.replace(
+      'CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION ra_migrator;',
+      'DO $$ BEGIN EXECUTE format(\'GRANT ra_migrator TO %I\', current_user); EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;\nCREATE SCHEMA IF NOT EXISTS app AUTHORIZATION ra_migrator;',
+    );
     await targetClient.query(rolesSql);
     await targetClient.query('CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public');
     await targetClient.query('CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public');

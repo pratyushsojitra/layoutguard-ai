@@ -1,0 +1,32 @@
+FROM mcr.microsoft.com/playwright:v1.51.1-noble
+
+WORKDIR /app
+
+RUN corepack enable && corepack prepare pnpm@12.9.1 --activate
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/worker/package.json apps/worker/package.json
+COPY apps/dashboard/package.json apps/dashboard/package.json
+COPY packages/config/package.json packages/config/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/diff/package.json packages/diff/package.json
+COPY packages/security/package.json packages/security/package.json
+COPY packages/ai/package.json packages/ai/package.json
+COPY packages/browser/package.json packages/browser/package.json
+
+RUN pnpm install --frozen-lockfile
+
+COPY packages ./packages
+COPY apps ./apps
+COPY database ./database
+COPY scripts ./scripts
+
+RUN pnpm -r build
+
+ENV NODE_ENV=production
+ENV PORT_API=10000
+EXPOSE 10000
+
+CMD ["node", "scripts/start-free-combined.mjs"]

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { createArtifactStore } from '@layoutguard/browser';
 import { loadEnv } from '@layoutguard/config';
 import { createRolePool } from '@layoutguard/db';
@@ -11,7 +11,12 @@ if (existsSync(rootEnv)) {
   process.loadEnvFile(rootEnv);
 }
 
-const env = loadEnv();
+const rawEnv = loadEnv();
+const repoRoot = resolve(import.meta.dirname, '../../..');
+const env =
+  rawEnv.ARTIFACT_STORE === 'local' && !isAbsolute(rawEnv.ARTIFACT_LOCAL_DIR)
+    ? { ...rawEnv, ARTIFACT_LOCAL_DIR: resolve(repoRoot, rawEnv.ARTIFACT_LOCAL_DIR) }
+    : rawEnv;
 const dashboardPool = createRolePool(env.DATABASE_URL_API, 15);
 const publicAuditPool = createRolePool(
   env.DATABASE_URL_PUBLIC_AUDIT ?? env.DATABASE_URL_API,

@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Allow: /terms
+Allow: /privacy
+Allow: /refund-policy
+Allow: /contact
+Disallow: /r/
+Disallow: /v1/
+
+Sitemap: https://layoutguard.ai/sitemap.xml

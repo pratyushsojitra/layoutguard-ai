@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { pino } from 'pino';
 import { GeminiVisionAnalyzer, MockVisionAnalyzer, type VisionAnalyzer } from '@layoutguard/ai';
 import { createArtifactStore, IsolatedBrowserRunner } from '@layoutguard/browser';
@@ -30,7 +30,12 @@ if (existsSync(rootEnv)) {
   process.loadEnvFile(rootEnv);
 }
 
-const env = loadEnv();
+const rawEnv = loadEnv();
+const repoRoot = resolve(import.meta.dirname, '../../..');
+const env =
+  rawEnv.ARTIFACT_STORE === 'local' && !isAbsolute(rawEnv.ARTIFACT_LOCAL_DIR)
+    ? { ...rawEnv, ARTIFACT_LOCAL_DIR: resolve(repoRoot, rawEnv.ARTIFACT_LOCAL_DIR) }
+    : rawEnv;
 const logger = pino({ level: env.LOG_LEVEL, redact: { paths: PINO_REDACT_PATHS, censor: '[REDACTED]' } });
 const pool = createRolePool(env.DATABASE_URL_WORKER, Math.max(5, env.WORKER_CONCURRENCY + 3));
 const publicAuditPool = env.DATABASE_URL_PUBLIC_AUDIT

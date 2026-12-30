@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ApiClient } from './api.js';
+import type { LegalRoutePath } from './LegalPages.js';
 
 interface PublicAuditIssue {
   viewport: 'desktop' | 'mobile';
@@ -32,9 +33,10 @@ interface PublicAuditResult {
 interface LandingPageProps {
   api: ApiClient;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  onOpenLegal?: (path: LegalRoutePath) => void;
 }
 
-export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
+export function LandingPage({ api, onOpenAuth, onOpenLegal }: LandingPageProps) {
   const [auditUrl, setAuditUrl] = useState('');
   const [auditToken, setAuditToken] = useState<string | null>(null);
   const [auditResult, setAuditResult] = useState<PublicAuditResult | null>(null);
@@ -128,6 +130,8 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
 
               <form className="audit-bar" onSubmit={(e) => void handlePublicAudit(e)}>
                 <input
+                  id="public-audit-url"
+                  name="url"
                   type="url"
                   placeholder="https://your-client-site.com"
                   value={auditUrl}
@@ -495,7 +499,30 @@ export function LandingPage({ api, onOpenAuth }: LandingPageProps) {
 
       <footer className="container footer">
         <span>© {new Date().getFullYear()} LayoutGuard AI — Automated Visual QA &amp; Layout Monitoring</span>
-        <span>PostgreSQL RLS • Argon2id Auth • SSRF-Isolated Playwright</span>
+        <nav aria-label="Footer legal links" style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+          {(
+            [
+              ['/terms', 'Terms'],
+              ['/privacy', 'Privacy'],
+              ['/refund-policy', 'Refund Policy'],
+              ['/contact', 'Contact'],
+            ] as const
+          ).map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              style={{ color: 'var(--muted)', textDecoration: 'none' }}
+              onClick={(e) => {
+                if (onOpenLegal) {
+                  e.preventDefault();
+                  onOpenLegal(href);
+                }
+              }}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
       </footer>
     </div>
   );

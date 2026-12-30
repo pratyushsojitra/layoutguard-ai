@@ -36,3 +36,14 @@ Production customer screenshots contain proprietary UI and potentially sensitive
 
 ## 6. Startup Preflight
 Both services must pass `pnpm preflight` and `pnpm check:prod` before entering active traffic.
+
+## 7. Low-Budget Ubuntu 24.04 VPS Setup (1–2 GB RAM + Free Neon/R2/Resend)
+To run LayoutGuard AI reliably for under ₹2,000/year:
+1. Add a 2 GB swapfile so Playwright Chromium captures never hit OOM on a 1 GB VPS:
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+2. Use **Neon Postgres (Free)** for `DATABASE_URL_*`, **Cloudflare R2 (Free 10 GB)** for `ARTIFACT_STORE=r2`, and **Resend (Free 3,000 emails/mo)** for `EMAIL_PROVIDER=resend` + `EMAIL_API_KEY`.
+3. Keep `WORKER_CONCURRENCY=1` and `WORKER_MAX_RSS_MB=768` on 1–2 GB VPS instances.
+4. Build static dashboard assets (`pnpm --filter @layoutguard/dashboard build`) and serve `apps/dashboard/dist` directly from **Cloudflare Pages ($0)** or Caddy `file_server` with SPA fallback (`try_files {path} /index.html`).

@@ -17,6 +17,8 @@
     "db:setup": "node scripts/db-setup.mjs",
     "db:reset": "node scripts/db-reset.mjs",
     "db:test": "node scripts/db-test.mjs",
+    "db:seed-demo": "node scripts/seed-demo.mjs",
+    "start:free": "node scripts/start-free-combined.mjs",
     "preflight": "node scripts/preflight.mjs",
     "check:prod": "node scripts/check-prod.mjs",
     "check:browser": "node scripts/check-browser.mjs",

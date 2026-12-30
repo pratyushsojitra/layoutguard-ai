@@ -18,6 +18,8 @@ export interface BillingSummary {
   billingState?: string | null;
   razorpayConfigured: boolean;
   razorpayKeyId: string | null;
+  dodoConfigured?: boolean;
+  hasDodoCustomer?: boolean;
   plans: BillingPlanInfo[];
   orders: Array<{
     id: string;
