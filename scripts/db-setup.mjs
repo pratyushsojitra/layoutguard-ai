@@ -44,7 +44,8 @@ async function main() {
     // membership to current_user right before CREATE SCHEMA ... AUTHORIZATION ra_migrator.
     rolesSql = rolesSql.replace(
       'CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION ra_migrator;',
-      'DO $$ BEGIN EXECUTE format(\'GRANT ra_migrator TO %I\', current_user); EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;\nCREATE SCHEMA IF NOT EXISTS app AUTHORIZATION ra_migrator;',
+      () =>
+        `DO $$ BEGIN EXECUTE format('GRANT ra_migrator TO %I', current_user); EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;\nCREATE SCHEMA IF NOT EXISTS app AUTHORIZATION ra_migrator;`,
     );
     await targetClient.query(rolesSql);
     await targetClient.query('CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public');
