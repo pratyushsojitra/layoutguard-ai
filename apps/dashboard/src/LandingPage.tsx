@@ -161,7 +161,7 @@ export function LandingPage({
               </button>
             )}
             {onDemoLogin && (
-              <button type="button" className="ghost sm" disabled={demoBusy} onClick={onDemoLogin}>
+              <button type="button" className="ghost sm nav-demo-btn" disabled={demoBusy} onClick={onDemoLogin}>
                 <ButtonLoader loading={demoBusy} loadingLabel="Opening…">
                   <PlayIcon />
                   <span>Live Demo</span>
