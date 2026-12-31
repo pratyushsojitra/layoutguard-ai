@@ -5,6 +5,8 @@ interface DiffViewerProps {
   api: ApiClient;
   workspaceId: string;
   runId: string;
+  runStatus?: string | undefined;
+  failureCode?: string | null | undefined;
   diffs: VisualDiffItem[];
   diagnostics?: CheckRunItem['diagnostics'] | undefined;
   onAddMaskSelector?: ((selector: string) => Promise<void>) | undefined;
@@ -14,6 +16,8 @@ export function DiffViewer({
   api,
   workspaceId,
   runId,
+  runStatus,
+  failureCode,
   diffs,
   diagnostics,
   onAddMaskSelector,
@@ -33,12 +37,16 @@ export function DiffViewer({
     setMaskInput('');
   }
 
+  const hasDesktop = diffs.some((d) => d.viewport === 'desktop');
+  const hasMobile = diffs.some((d) => d.viewport === 'mobile');
   const active = diffs.find((d) => d.viewport === viewport) ?? diffs[0];
   if (!active) {
     return (
       <div className="card" style={{ marginTop: 16 }}>
-        <p style={{ color: 'var(--muted)', margin: 0 }}>
-          No diff artifacts captured for this run (initial baseline run or queued).
+        <p style={{ color: runStatus === 'failed' ? 'var(--danger)' : 'var(--muted)', margin: 0 }}>
+          {runStatus === 'failed'
+            ? `Scan failed (${failureCode ?? 'internal_error'}) before diff capture. Check target URL availability and click Run Check to retry.`
+            : 'No diff artifacts captured for this run (initial baseline run or still queued).'}
         </p>
       </div>
     );
@@ -55,16 +63,18 @@ export function DiffViewer({
           <button
             type="button"
             className={active.viewport === 'desktop' ? 'primary sm' : 'secondary sm'}
+            disabled={!hasDesktop}
             onClick={() => setViewport('desktop')}
           >
-            Desktop (1440×900)
+            Desktop (1440×900){!hasDesktop ? ' — N/A' : ''}
           </button>
           <button
             type="button"
             className={active.viewport === 'mobile' ? 'primary sm' : 'secondary sm'}
+            disabled={!hasMobile}
             onClick={() => setViewport('mobile')}
           >
-            Mobile (390×844)
+            Mobile (390×844){!hasMobile ? ' — N/A' : ''}
           </button>
         </div>
 

@@ -75,6 +75,7 @@ export interface CheckRunItem {
   id: string;
   page_id: string;
   status: string;
+  failure_code?: string | null | undefined;
   trigger_source: string;
   pixel_diff_pct: string | null;
   dom_changed: boolean;

@@ -22,7 +22,8 @@
     "preflight": "node scripts/preflight.mjs",
     "check:prod": "node scripts/check-prod.mjs",
     "check:browser": "node scripts/check-browser.mjs",
-    "e2e:local": "node scripts/e2e-local.mjs"
+    "e2e:local": "node scripts/e2e-local.mjs",
+    "eval:benchmark": "tsx scripts/layout-benchmark.ts"
   },
   "devDependencies": {
     "@eslint/js": "9.22.0",

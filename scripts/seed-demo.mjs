@@ -126,6 +126,16 @@ async function main() {
         [wsId],
       );
       await ensureArtifactFiles(store, artRes.rows);
+      await workerPool.query(
+        `UPDATE app.monitored_pages mp
+         SET created_by = (
+           SELECT wm.user_id FROM app.workspace_members wm
+           WHERE wm.workspace_id = mp.workspace_id AND wm.role = 'owner'
+           ORDER BY wm.created_at ASC LIMIT 1
+         )
+         WHERE mp.workspace_id = $1 AND mp.created_by IS NULL`,
+        [wsId],
+      );
       console.log(`[seed-demo] Verified ${artRes.rowCount} demo artifact files.`);
     } finally {
       await workerPool.end();
@@ -180,6 +190,10 @@ async function main() {
       [wsId],
     );
     if (existingProj.rows[0]) {
+      await pool.query(
+        `UPDATE app.monitored_pages SET created_by = $2 WHERE workspace_id = $1 AND created_by IS NULL`,
+        [wsId, userId],
+      );
       const artRes = await pool.query('SELECT key, kind FROM app.artifacts WHERE workspace_id = $1', [wsId]);
       await ensureArtifactFiles(store, artRes.rows);
       console.log(`[seed-demo] Demo workspace already seeded (${DEMO_EMAIL}).`);
@@ -195,18 +209,18 @@ async function main() {
     const projectId = projRes.rows[0].id;
 
     const p1Res = await pool.query(
-      `INSERT INTO app.monitored_pages (workspace_id, project_id, url, normalized_url, label, enabled, threshold_pct)
-       VALUES ($1, $2, 'https://example.com/pricing', 'https://example.com/pricing', 'Pricing Page', true, 0.50)
+      `INSERT INTO app.monitored_pages (workspace_id, project_id, url, normalized_url, label, enabled, threshold_pct, created_by)
+       VALUES ($1, $2, 'https://example.com/pricing', 'https://example.com/pricing', 'Pricing Page', true, 0.50, $3)
        RETURNING id`,
-      [wsId, projectId],
+      [wsId, projectId, userId],
     );
     const p1Id = p1Res.rows[0].id;
 
     const p2Res = await pool.query(
-      `INSERT INTO app.monitored_pages (workspace_id, project_id, url, normalized_url, label, enabled, threshold_pct)
-       VALUES ($1, $2, 'https://example.com/', 'https://example.com/', 'Homepage', true, 0.50)
+      `INSERT INTO app.monitored_pages (workspace_id, project_id, url, normalized_url, label, enabled, threshold_pct, created_by)
+       VALUES ($1, $2, 'https://example.com/', 'https://example.com/', 'Homepage', true, 0.50, $3)
        RETURNING id`,
-      [wsId, projectId],
+      [wsId, projectId, userId],
     );
     const p2Id = p2Res.rows[0].id;
 

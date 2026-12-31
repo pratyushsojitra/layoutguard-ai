@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 
 export async function listCheckRuns(client: PoolClient, workspaceId: string) {
   const r = await client.query(
-    `SELECT id, page_id, status, trigger_source, pixel_diff_pct, dom_changed,
+    `SELECT id, page_id, status, failure_code, trigger_source, pixel_diff_pct, dom_changed,
             new_console_errors, critical_network_failures, ai_called, ai_model,
             diagnostics, started_at, finished_at, created_at
      FROM app.check_runs

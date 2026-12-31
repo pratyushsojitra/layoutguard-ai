@@ -110,7 +110,16 @@ export async function processCheckJob(job: ClaimedJob, deps: ProcessorDeps): Pro
   );
 
   if (isBaseline || existingBaselines.rows.length === 0) {
-    const approverId = approvedBy ?? page.created_by ?? null;
+    let approverId = approvedBy ?? page.created_by ?? null;
+    if (!approverId) {
+      const ownerRes = await deps.pool.query<{ user_id: string }>(
+        `SELECT user_id FROM app.workspace_members
+         WHERE workspace_id = $1 AND role = 'owner'
+         ORDER BY created_at ASC LIMIT 1`,
+        [page.workspace_id],
+      );
+      approverId = ownerRes.rows[0]?.user_id ?? null;
+    }
     if (!approverId) {
       throw new Error('missing_baseline_approver');
     }
@@ -456,9 +465,9 @@ function mergeRunStatus(
 
       await client.query(
         `INSERT INTO app.notifications (workspace_id, incident_id, channel_id, payload, idempotency_key)
-         SELECT c.workspace_id, $2, c.id,
+         SELECT c.workspace_id, $2::uuid, c.id,
                 $3::jsonb || jsonb_build_object('deliveryMode', CASE WHEN c.digest_enabled THEN 'digest' ELSE 'immediate' END),
-                $2 || ':' || c.id || ':' || $4
+                $2::text || ':' || c.id::text || ':' || $4::text
          FROM app.channels c
          WHERE c.workspace_id = $1 AND c.enabled = true
          ON CONFLICT (workspace_id, idempotency_key) DO NOTHING`,

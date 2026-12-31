@@ -33,14 +33,27 @@ interface PublicAuditResult {
 interface LandingPageProps {
   api: ApiClient;
   onOpenAuth: (mode: 'login' | 'signup') => void;
-  onOpenLegal?: (path: LegalRoutePath) => void;
+  onOpenLegal?: ((path: LegalRoutePath) => void) | undefined;
+  onDemoLogin?: (() => void) | undefined;
+  demoBusy?: boolean | undefined;
+  demoError?: string | null | undefined;
+  serverWaking?: boolean | undefined;
 }
 
-export function LandingPage({ api, onOpenAuth, onOpenLegal }: LandingPageProps) {
+export function LandingPage({
+  api,
+  onOpenAuth,
+  onOpenLegal,
+  onDemoLogin,
+  demoBusy = false,
+  demoError = null,
+  serverWaking = false,
+}: LandingPageProps) {
   const [auditUrl, setAuditUrl] = useState('');
   const [auditToken, setAuditToken] = useState<string | null>(null);
   const [auditResult, setAuditResult] = useState<PublicAuditResult | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditSubmitting, setAuditSubmitting] = useState(false);
   const [sliderPct, setSliderPct] = useState(52);
 
   useEffect(() => {
@@ -79,6 +92,7 @@ export function LandingPage({ api, onOpenAuth, onOpenLegal }: LandingPageProps) 
     setAuditError(null);
     setAuditToken(null);
     setAuditResult(null);
+    setAuditSubmitting(true);
     try {
       const res = await api.request<{ auditToken: string; status: string }>('/v1/public-audits', {
         method: 'POST',
@@ -88,6 +102,8 @@ export function LandingPage({ api, onOpenAuth, onOpenLegal }: LandingPageProps) 
       setAuditResult({ status: 'queued', summary: null, failure_code: null });
     } catch (err: unknown) {
       setAuditError(err instanceof Error ? err.message : 'Unable to queue audit');
+    } finally {
+      setAuditSubmitting(false);
     }
   }
 
@@ -104,6 +120,16 @@ export function LandingPage({ api, onOpenAuth, onOpenLegal }: LandingPageProps) 
             <a href="#workflow">How it works</a>
             <a href="#pricing">Pricing</a>
             <a href="#faq">FAQ</a>
+            {onDemoLogin && (
+              <button
+                type="button"
+                className="secondary sm"
+                disabled={demoBusy}
+                onClick={onDemoLogin}
+              >
+                {demoBusy ? 'Opening Demo…' : 'Live Demo'}
+              </button>
+            )}
             <button type="button" className="secondary sm" onClick={() => onOpenAuth('login')}>
               Sign in
             </button>
@@ -139,10 +165,26 @@ export function LandingPage({ api, onOpenAuth, onOpenLegal }: LandingPageProps) 
                   required
                   aria-label="Website URL for instant visual audit"
                 />
-                <button type="submit" className="primary">
-                  Run Free Audit
+                <button type="submit" className="primary" disabled={auditSubmitting}>
+                  {auditSubmitting ? 'Queuing…' : 'Run Free Audit'}
                 </button>
+                {onDemoLogin && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={demoBusy}
+                    onClick={onDemoLogin}
+                  >
+                    {demoBusy ? 'Opening Live Demo…' : '1-Click Live Demo'}
+                  </button>
+                )}
               </form>
+              {serverWaking && (
+                <div style={{ fontSize: 12.5, color: 'var(--accent)', margin: '6px 0' }}>
+                  Connecting to backend server (free tier wakes from sleep in ~15–30s)…
+                </div>
+              )}
+              {demoError && <p className="error">{demoError}</p>}
               {auditResult && (
                 <div
                   className="card"

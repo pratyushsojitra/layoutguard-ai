@@ -8,10 +8,14 @@ describe('Phase 3: GeminiVisionAnalyzer retry/backoff, size limit, and token usa
 
   it('retries on 429/5xx and records token usage via analyzeWithUsage', async () => {
     let calls = 0;
+    let capturedBody: Record<string, unknown> | undefined;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => {
+      vi.fn(async (_url: string, init?: RequestInit) => {
         calls += 1;
+        if (typeof init?.body === 'string') {
+          capturedBody = JSON.parse(init.body) as Record<string, unknown>;
+        }
         if (calls === 1) {
           return new Response('rate limited', { status: 429 });
         }
@@ -58,6 +62,20 @@ describe('Phase 3: GeminiVisionAnalyzer retry/backoff, size limit, and token usa
     expect(res.findings).toEqual([]);
     expect(res.usage.promptTokens).toBe(1200);
     expect(res.usage.completionTokens).toBe(85);
+    const genCfg = capturedBody?.generationConfig as {
+      responseMimeType?: string;
+      responseSchema?: { properties?: { findings?: { items?: { required?: string[] } } } };
+    };
+    expect(genCfg?.responseMimeType).toBe('application/json');
+    expect(genCfg?.responseSchema?.properties?.findings?.items?.required).toEqual([
+      'severity',
+      'category',
+      'isDynamicNoise',
+      'boundingRegion',
+      'humanSummary',
+      'suggestedFix',
+      'confidence',
+    ]);
   });
 
   it('rejects oversized Gemini responses (> 256 KB)', async () => {

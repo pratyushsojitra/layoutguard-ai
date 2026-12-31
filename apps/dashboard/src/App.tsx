@@ -53,9 +53,12 @@ function formatRunStatus(status: string): { label: string; tone: 'ok' | 'danger'
       return { label: 'Issue Found', tone: 'danger' };
     case 'failed':
       return { label: 'Scan Error', tone: 'danger' };
+    case 'analysis_failed':
+      return { label: 'AI Analysis Error', tone: 'danger' };
     case 'baseline_created':
       return { label: 'Baseline Saved', tone: 'indigo' };
     case 'passed':
+    case 'passed_noise_ignored':
       return { label: 'All Clear', tone: 'ok' };
     case 'analysis_skipped_quota':
     case 'skipped_quota':
@@ -87,6 +90,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [serverWaking, setServerWaking] = useState(false);
 
   // Auth form
   const [email, setEmail] = useState('');
@@ -166,13 +172,13 @@ export function App() {
       api.setCsrfToken(me.csrfToken);
       setUser(me.user);
       setWorkspaces(me.memberships);
-      if (me.memberships[0] && !activeWs) {
-        setActiveWs(me.memberships[0].id);
-      }
+      setActiveWs((prev) =>
+        prev && me.memberships.some((m) => m.id === prev) ? prev : (me.memberships[0]?.id ?? ''),
+      );
     } catch {
       setUser(null);
     }
-  }, [activeWs]);
+  }, []);
 
   const loadWorkspaceData = useCallback(
     async (wid: string) => {
@@ -225,12 +231,25 @@ export function App() {
   );
 
   useEffect(() => {
-    void fetch(`${API_ORIGIN}/healthz`).catch(() => {});
+    let mounted = true;
+    const timer = setTimeout(() => {
+      if (mounted) setServerWaking(true);
+    }, 1500);
+    void fetch(`${API_ORIGIN}/healthz`)
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(timer);
+        if (mounted) setServerWaking(false);
+      });
     void loadMe();
     void api
       .request<{ google: boolean }>('/v1/auth/providers')
       .then((res) => setGoogleEnabled(res.google))
       .catch(() => {});
+    return () => {
+      mounted = false;
+      clearTimeout(timer);
+    };
   }, [loadMe]);
 
   useEffect(() => {
@@ -311,6 +330,28 @@ export function App() {
     if (activeWs) void loadWorkspaceData(activeWs);
   }, [activeWs, loadWorkspaceData]);
 
+  useEffect(() => {
+    if (!activeWs) return;
+    const hasPending = runs.some((r) => r.status === 'queued' || r.status === 'running');
+    if (!hasPending) return;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      if (polls > 30) {
+        clearInterval(timer);
+        return;
+      }
+      void loadWorkspaceData(activeWs);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [activeWs, runs, loadWorkspaceData]);
+
+  function selectTab(nextTab: TabKey) {
+    setError(null);
+    setInfo(null);
+    setTab(nextTab);
+  }
+
   function addPreset(selector: string) {
     const current = maskSelectorsInput
       .split(',')
@@ -369,8 +410,32 @@ export function App() {
     }
   }
 
+  async function handleDemoLogin() {
+    if (!DEMO_EMAIL || !DEMO_PASSWORD) return;
+    setError(null);
+    setInfo(null);
+    setDemoBusy(true);
+    try {
+      const res = await api.request<{
+        user: { id: string; email: string; displayName: string };
+        csrfToken: string;
+      }>('/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: DEMO_EMAIL, password: DEMO_PASSWORD }),
+      });
+      api.setCsrfToken(res.csrfToken);
+      setUser(res.user);
+      setShowAuth(false);
+      await loadMe();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Demo login failed — backend may be waking up, please retry.');
+    } finally {
+      setDemoBusy(false);
+    }
+  }
+
   async function handleLogout() {
-    setBusy(true);
+    setLogoutBusy(true);
     try {
       await api.request('/v1/auth/logout', { method: 'POST' });
     } catch {
@@ -398,7 +463,7 @@ export function App() {
       setPassword('');
       setError(null);
       setInfo(null);
-      setBusy(false);
+      setLogoutBusy(false);
     }
   }
 
@@ -783,10 +848,16 @@ export function App() {
         <LandingPage
           api={api}
           onOpenAuth={(mode) => {
+            setError(null);
+            setInfo(null);
             setAuthMode(mode);
             setShowAuth(true);
           }}
           onOpenLegal={navigateLegal}
+          onDemoLogin={DEMO_EMAIL && DEMO_PASSWORD ? () => void handleDemoLogin() : undefined}
+          demoBusy={demoBusy}
+          demoError={error}
+          serverWaking={serverWaking}
         />
       );
     }
@@ -896,7 +967,34 @@ export function App() {
                   We sent a verification link to <strong>{email}</strong>. Click the link in the email to activate your
                   account.
                 </div>
+                <div style={{ marginTop: 8, fontSize: 12.5, opacity: 0.9 }}>
+                  Using the public demo? Free Resend test mode only delivers to verified owner addresses — use{' '}
+                  <strong>Continue with Google</strong> or <strong>1-Click Live Demo</strong> for instant access.
+                </div>
               </div>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={async () => {
+                  setError(null);
+                  setInfo(null);
+                  setBusy(true);
+                  try {
+                    await api.request('/v1/auth/resend-verification', {
+                      method: 'POST',
+                      body: JSON.stringify({ email }),
+                    });
+                    setInfo(`If ${email} is awaiting verification, a new link has been sent.`);
+                  } catch (err: unknown) {
+                    setError(err instanceof Error ? err.message : 'Unable to resend verification email');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {busy ? 'Sending…' : 'Resend Verification Email'}
+              </button>
               <button
                 type="button"
                 className="primary"
@@ -1007,32 +1105,11 @@ export function App() {
                 <button
                   type="button"
                   className="secondary"
-                  disabled={busy}
+                  disabled={demoBusy || busy}
                   style={{ width: '100%', fontWeight: 600 }}
-                  onClick={() => {
-                    setError(null);
-                    setInfo(null);
-                    setBusy(true);
-                    void api
-                      .request<{ user: { id: string; email: string; displayName: string }; csrfToken: string }>(
-                        '/v1/auth/login',
-                        {
-                          method: 'POST',
-                          body: JSON.stringify({ email: DEMO_EMAIL, password: DEMO_PASSWORD }),
-                        },
-                      )
-                      .then(async (res) => {
-                        api.setCsrfToken(res.csrfToken);
-                        setUser(res.user);
-                        await loadMe();
-                      })
-                      .catch((err: unknown) => {
-                        setError(err instanceof Error ? err.message : 'Demo login failed');
-                      })
-                      .finally(() => setBusy(false));
-                  }}
+                  onClick={() => void handleDemoLogin()}
                 >
-                  {busy ? 'Loading Demo…' : '1-Click Live Demo Sign In'}
+                  {demoBusy ? 'Loading Demo…' : '1-Click Live Demo Sign In'}
                 </button>
               )}
               <div style={{ textAlign: 'right' }}>
@@ -1096,7 +1173,7 @@ export function App() {
               key={item.key}
               type="button"
               className={`nav-item ${tab === item.key ? 'active' : ''}`}
-              onClick={() => setTab(item.key)}
+              onClick={() => selectTab(item.key)}
             >
               <span>{item.label}</span>
               {item.count !== undefined && <span className="badge">{item.count}</span>}
@@ -1111,10 +1188,10 @@ export function App() {
             type="button"
             className="secondary sm"
             style={{ width: '100%' }}
-            disabled={busy}
+            disabled={logoutBusy}
             onClick={() => void handleLogout()}
           >
-            Sign out
+            {logoutBusy ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
       </aside>
@@ -1726,6 +1803,8 @@ export function App() {
                         api={api}
                         workspaceId={activeWs}
                         runId={selectedRunId}
+                        runStatus={selectedRun?.status}
+                        failureCode={selectedRun?.failure_code}
                         diffs={diffs}
                         diagnostics={selectedRun?.diagnostics}
                         onAddMaskSelector={
@@ -1969,9 +2048,7 @@ export function App() {
                     </div>
                     {!billing?.razorpayConfigured && !billing?.dodoConfigured && (
                       <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0 }}>
-                        Configure <code>DODO_API_KEY</code> (USD global billing) or{' '}
-                        <code>RAZORPAY_KEY_ID</code> + <code>RAZORPAY_KEY_SECRET</code> (INR/UPI) in{' '}
-                        <code>.env</code> to enable checkout.
+                        Plan upgrades via Dodo Payments (USD) and Razorpay (INR) are disabled in this demo sandbox.
                       </p>
                     )}
                     <div
@@ -2008,7 +2085,8 @@ export function App() {
                                 <button
                                   type="button"
                                   className="primary sm"
-                                  disabled={busy}
+                                  disabled={busy || !billing?.dodoConfigured}
+                                  title={!billing?.dodoConfigured ? 'Dodo USD checkout not enabled on demo tier' : undefined}
                                   onClick={async () => {
                                     setError(null);
                                     setBusy(true);
@@ -2028,13 +2106,14 @@ export function App() {
                                     }
                                   }}
                                 >
-                                  Pay in USD (Global Cards — Dodo Payments)
+                                  Pay in USD (Dodo Payments)
                                 </button>
                               )}
                               <button
                                 type="button"
                                 className="secondary sm"
-                                disabled={busy || isCurrent}
+                                disabled={busy || isCurrent || !billing?.razorpayConfigured}
+                                title={!billing?.razorpayConfigured && !isCurrent ? 'Razorpay checkout not enabled on demo tier' : undefined}
                                 onClick={() => {
                                   if (p.key !== 'starter') void handleRazorpayUpgrade(p.key);
                                 }}
@@ -2045,7 +2124,8 @@ export function App() {
                                 <button
                                   type="button"
                                   className="secondary sm"
-                                  disabled={busy}
+                                  disabled={busy || !billing?.razorpayConfigured}
+                                  title={!billing?.razorpayConfigured ? 'Monthly auto-billing not enabled on demo tier' : undefined}
                                   onClick={async () => {
                                     setError(null);
                                     try {

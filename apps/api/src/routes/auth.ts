@@ -134,6 +134,53 @@ export function createAuthRouter(pool: Pool, env: AppEnv, mailer: EmailSender): 
   });
 
   router.post(
+    '/resend-verification',
+    postgresRateLimitMiddleware(signupLimiter, (req) => `resend:${req.ip ?? 'unknown'}`, { failClosed: true }),
+    validateBody(forgotPasswordSchema),
+    async (req, res) => {
+      const { email } = req.body as { email: string };
+      const lookup = await pool.query<{
+        id: string;
+        email_verified_at: Date | null;
+        disabled_at: Date | null;
+        display_name: string;
+      }>('SELECT id, email_verified_at, disabled_at, display_name FROM app.auth_get_login($1)', [
+        email,
+      ]);
+
+      const user = lookup.rows[0];
+      if (user && !user.disabled_at && !user.email_verified_at) {
+        const rawToken = randomToken(32);
+        const tokenHash = sha256Buffer(rawToken);
+        const expiresAt = new Date(Date.now() + 24 * 3600 * 1000);
+        await pool.query('SELECT app.auth_issue_email_token($1, $2, $3, $4)', [
+          user.id,
+          'verify_email',
+          tokenHash,
+          expiresAt,
+        ]);
+
+        const verifyUrl = `${env.APP_ORIGIN}/verify-email?token=${encodeURIComponent(rawToken)}`;
+        try {
+          await mailer.send({
+            to: email,
+            subject: 'Verify your LayoutGuard AI account',
+            text: `Verify your email: ${verifyUrl}`,
+            html: `<p>Hello ${escapeHtml(user.display_name)},</p><p>Verify your email: <a href="${escapeHtml(verifyUrl)}">Verify Account</a></p>`,
+          });
+        } catch (mailErr) {
+          req.log.warn({ err: mailErr }, 'resend_verification_email_failed');
+        }
+      }
+
+      res.status(202).json({
+        data: { message: 'If this email is awaiting verification, a new link has been sent.' },
+        requestId: req.id,
+      });
+    },
+  );
+
+  router.post(
     '/login',
     postgresRateLimitMiddleware(loginLimiter, (req) => {
       const body = req.body as { email?: string } | undefined;
