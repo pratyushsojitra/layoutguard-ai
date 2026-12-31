@@ -16,18 +16,14 @@ import { DiffViewer } from './DiffViewer.js';
 import {
   ActivityIcon,
   AlertIcon,
-  BellIcon,
   BrandLogoMark,
   CreditCardIcon,
-  FileReportIcon,
   HomeGridIcon,
-  LayersIcon,
   LogOutIcon,
   MoonIcon,
   PlayIcon,
   SettingsIcon,
   SunIcon,
-  WebhookIcon,
 } from './Icons.js';
 import { LandingPage } from './LandingPage.js';
 import { isLegalRoute, LegalPage, type LegalRoutePath } from './LegalPages.js';
@@ -39,16 +35,7 @@ const DEMO_EMAIL = import.meta.env.VITE_DEMO_EMAIL ?? '';
 const DEMO_PASSWORD = import.meta.env.VITE_DEMO_PASSWORD ?? '';
 const api = new ApiClient(API_ORIGIN);
 
-type TabKey =
-  | 'overview'
-  | 'projects'
-  | 'runs'
-  | 'incidents'
-  | 'channels'
-  | 'webhooks'
-  | 'reports'
-  | 'billing'
-  | 'settings';
+type TabKey = 'overview' | 'runs' | 'incidents' | 'settings' | 'billing';
 
 const NOISE_PRESETS: Array<{ label: string; selector: string }> = [
   { label: '+ Cookie Banners', selector: '#onetrust-banner-sdk, .cookie-banner, .cc-window' },
@@ -844,7 +831,7 @@ export function App() {
       const publicBase = API_ORIGIN || window.location.origin;
       setReportLink(`${publicBase}/r/${res.shareToken}`);
       setInfo('Shareable client QA report link created.');
-      setTab('reports');
+      setTab('settings');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to generate client QA report.');
     } finally {
@@ -1323,14 +1310,10 @@ export function App() {
   const aiSkippedCount = runs.filter((r) => !r.ai_called && r.status === 'passed').length;
 
   const navItems: Array<{ key: TabKey; label: string; icon: ReactNode; count?: number }> = [
-    { key: 'overview', label: 'Overview', icon: <HomeGridIcon /> },
-    { key: 'projects', label: 'Projects & Pages', icon: <LayersIcon />, count: pages.length },
-    { key: 'runs', label: 'Check Runs', icon: <ActivityIcon />, count: runs.length },
-    { key: 'incidents', label: 'Incidents', icon: <AlertIcon />, count: openIncidentsCount },
-    { key: 'channels', label: 'Alert Channels', icon: <BellIcon />, count: channels.length },
-    { key: 'webhooks', label: 'Webhooks & CI/CD', icon: <WebhookIcon />, count: webhooks.length },
-    { key: 'reports', label: 'Client Reports', icon: <FileReportIcon /> },
-    { key: 'settings', label: 'Settings & Audit', icon: <SettingsIcon /> },
+    { key: 'overview', label: 'Overview & Sites', icon: <HomeGridIcon />, count: pages.length },
+    { key: 'runs', label: 'Check Runs & Diffs', icon: <ActivityIcon />, count: runs.length },
+    { key: 'incidents', label: 'Incidents & Alerts', icon: <AlertIcon />, count: openIncidentsCount },
+    { key: 'settings', label: 'Webhooks, Reports & Settings', icon: <SettingsIcon /> },
   ];
 
   return (
@@ -1598,7 +1581,7 @@ export function App() {
                           <span>{channels.length > 0 ? '✅' : '3️⃣'} Alerts Connected ({channels.length})</span>
                         </div>
                         {channels.length === 0 && (
-                          <button type="button" className="secondary sm" onClick={() => setTab('channels')}>
+                          <button type="button" className="secondary sm" onClick={() => setTab('incidents')}>
                             Connect Email / Slack Alerts →
                           </button>
                         )}
@@ -1625,6 +1608,123 @@ export function App() {
                       <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>AI Skipped ($0 runs)</div>
                       <div className="stat-value" style={{ color: 'var(--accent)' }}>{aiSkippedCount}</div>
                     </div>
+                  </div>
+
+                  <div className="card" style={{ marginBottom: 18 }}>
+                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+                      <h3 style={{ margin: 0 }}>Monitored Websites ({pages.length})</h3>
+                      <button
+                        type="button"
+                        className="secondary sm"
+                        onClick={() => setShowQuickMonitor(true)}
+                      >
+                        + Add URL
+                      </button>
+                    </div>
+                    {pages.length === 0 ? (
+                      <p style={{ color: 'var(--muted)', fontSize: 13.5, margin: 0 }}>
+                        No sites monitored yet. Paste any URL in the box above to run your first Desktop &amp; Mobile scan.
+                      </p>
+                    ) : (
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Website URL</th>
+                              <th>Diff Threshold</th>
+                              <th>Status</th>
+                              <th>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pages.map((pg) => (
+                              <tr key={pg.id}>
+                                <td>
+                                  <div>{pg.url}</div>
+                                  {pg.schedule_cron && (
+                                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                      Cron: <code>{pg.schedule_cron}</code>
+                                    </div>
+                                  )}
+                                </td>
+                                <td>{pg.threshold_pct}%</td>
+                                <td><span className={`badge ${pg.enabled ? 'ok' : ''}`}>{pg.enabled ? 'active' : 'paused'}</span></td>
+                                <td className="row">
+                                  <button
+                                    type="button"
+                                    className="primary sm"
+                                    disabled={actionKey === `run:${pg.id}`}
+                                    onClick={async () => {
+                                      setError(null);
+                                      setActionKey(`run:${pg.id}`);
+                                      try {
+                                        await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}/checks`, { method: 'POST' });
+                                        setInfo(`Check queued for ${pg.url}`);
+                                        await loadWorkspaceData(activeWs);
+                                      } catch (err: unknown) {
+                                        setError(err instanceof Error ? err.message : 'Unable to queue page check.');
+                                      } finally {
+                                        setActionKey(null);
+                                      }
+                                    }}
+                                  >
+                                    <ButtonLoader loading={actionKey === `run:${pg.id}`} loadingLabel="Queuing…">
+                                      Run Check
+                                    </ButtonLoader>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary sm"
+                                    disabled={actionKey === `toggle:${pg.id}`}
+                                    onClick={async () => {
+                                      setError(null);
+                                      setActionKey(`toggle:${pg.id}`);
+                                      try {
+                                        await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, {
+                                          method: 'PATCH',
+                                          body: JSON.stringify({ enabled: !pg.enabled }),
+                                        });
+                                        await loadWorkspaceData(activeWs);
+                                      } catch (err: unknown) {
+                                        setError(err instanceof Error ? err.message : 'Unable to update page status.');
+                                      } finally {
+                                        setActionKey(null);
+                                      }
+                                    }}
+                                  >
+                                    <ButtonLoader loading={actionKey === `toggle:${pg.id}`} loadingLabel="Updating…">
+                                      {pg.enabled ? 'Pause' : 'Resume'}
+                                    </ButtonLoader>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary sm"
+                                    disabled={actionKey === `del:${pg.id}`}
+                                    onClick={async () => {
+                                      setError(null);
+                                      setActionKey(`del:${pg.id}`);
+                                      try {
+                                        await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, { method: 'DELETE' });
+                                        setInfo(`Deleted ${pg.url}`);
+                                        await loadWorkspaceData(activeWs);
+                                      } catch (err: unknown) {
+                                        setError(err instanceof Error ? err.message : 'Unable to delete monitored page.');
+                                      } finally {
+                                        setActionKey(null);
+                                      }
+                                    }}
+                                  >
+                                    <ButtonLoader loading={actionKey === `del:${pg.id}`} loadingLabel="Deleting…">
+                                      Delete
+                                    </ButtonLoader>
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
 
                   <div className="card">
@@ -1672,11 +1772,10 @@ export function App() {
                       </table>
                     </div>
                   </div>
-                </>
-              )}
 
-              {tab === 'projects' && (
-                <>
+                  <details className="lg-disclosure">
+                    <summary>Advanced: Client Projects ({projects.length}), Sitemap Import, Staging Auth &amp; Noise Masks</summary>
+                    <div style={{ marginTop: 18 }}>
                   <div className="card" style={{ marginBottom: 18 }}>
                     <h3 style={{ marginTop: 0 }}>Client Projects ({projects.length})</h3>
                     <form onSubmit={(e) => void handleCreateProject(e)} className="row" style={{ marginBottom: 16 }}>
@@ -2194,6 +2293,8 @@ export function App() {
                       </table>
                     </div>
                   </div>
+                    </div>
+                  </details>
                 </>
               )}
 
@@ -2284,8 +2385,9 @@ export function App() {
               )}
 
               {tab === 'incidents' && (
-                <div className="card">
-                  <h3 style={{ marginTop: 0 }}>Incidents ({incidents.length})</h3>
+                <>
+                  <div className="card" style={{ marginBottom: 18 }}>
+                    <h3 style={{ marginTop: 0 }}>Incidents ({incidents.length})</h3>
                   {incidents.length === 0 ? (
                     <p style={{ color: 'var(--muted)' }}>No visual or functional regressions detected.</p>
                   ) : (
@@ -2343,9 +2445,7 @@ export function App() {
                     </div>
                   )}
                 </div>
-              )}
 
-              {tab === 'channels' && (
                 <div className="card">
                   <h3 style={{ marginTop: 0 }}>Alert Channels ({channels.length})</h3>
                   <form onSubmit={(e) => void handleCreateChannel(e)} className="row" style={{ marginBottom: 16 }}>
@@ -2412,10 +2512,11 @@ export function App() {
                     </table>
                   </div>
                 </div>
+                </>
               )}
 
-              {tab === 'webhooks' && (
-                <div className="card">
+              {tab === 'settings' && (
+                <div className="card" style={{ marginBottom: 18 }}>
                   <h3 style={{ marginTop: 0 }}>Deploy Webhooks &amp; CI/CD Triggers ({webhooks.length})</h3>
                   <p style={{ color: 'var(--text-secondary)', fontSize: 13.5 }}>
                     Trigger visual checks automatically after a WordPress update, Webflow publish, or GitHub Actions deploy.
@@ -2490,11 +2591,11 @@ export function App() {
                 </div>
               )}
 
-              {tab === 'reports' && (
-                <div className="card">
+              {tab === 'settings' && (
+                <div className="card" style={{ marginBottom: 18 }}>
                   <h3 style={{ marginTop: 0 }}>White-Label Client QA Reports</h3>
                   <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                    Generate a redacted, printable client reliability report for any project from <strong>Projects &amp; Pages</strong>.
+                    Generate a redacted, printable client reliability report for any project from <strong>Overview &amp; Sites → Advanced</strong>.
                   </p>
                   {reportLink && (
                     <div className="card" style={{ background: 'var(--bg-subtle)' }}>

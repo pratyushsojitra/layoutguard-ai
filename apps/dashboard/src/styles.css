@@ -1096,6 +1096,22 @@ article.card:hover,
   color: var(--ok);
 }
 
+.lg-disclosure {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 20px;
+  background: var(--panel);
+  margin-top: 18px;
+}
+
+.lg-disclosure > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+  user-select: none;
+}
+
 /* Auth Card Surface */
 .auth-shell {
   min-height: 100vh;

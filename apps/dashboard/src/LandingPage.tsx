@@ -185,15 +185,14 @@ export function LandingPage({
             <div>
               <div className="pill">
                 <span className="lg-live-dot" aria-hidden="true" />
-                <span>Visual QA Infrastructure • Desktop &amp; Mobile Chromium</span>
+                <span>Automated Visual QA • Desktop &amp; Mobile</span>
               </div>
               <h1>
-                Catch <span className="hero-accent">broken layouts</span> before your clients ever do.
+                Catch <span className="hero-accent">broken layouts, hidden buttons &amp; JS errors</span> automatically.
               </h1>
               <p className="hero-sub">
-                Uptime pings say <strong>200 OK</strong> even when CSS collapses, mobile navbars overlap, or checkout
-                CTAs clip off-screen. <strong>LayoutGuard AI</strong> pairs deterministic DOM checks with schema-strict
-                Vision AI.
+                Paste any website URL. <strong>LayoutGuard</strong> opens it in a real Desktop &amp; Mobile browser,
+                ignores harmless banners, and alerts you on Slack or Email only when real visual bugs break your page.
               </p>
 
               <form className="audit-bar" onSubmit={(e) => void handlePublicAudit(e)}>
@@ -479,6 +478,46 @@ export function LandingPage({
             <span>Next.js CI/CD Pipelines</span>
           </div>
         </div>
+
+        <section className="section section-subtle" style={{ padding: '56px 0' }}>
+          <div className="container">
+            <div className="section-header" style={{ marginBottom: 32 }}>
+              <span className="section-eyebrow">What It Solves</span>
+              <h2>4 real bugs LayoutGuard catches on every deploy</h2>
+              <p>See immediately what breaks on live sites even when server uptime says 200 OK.</p>
+            </div>
+            <div className="grid-4">
+              <div className="card">
+                <span className="badge danger" style={{ marginBottom: 10 }}>Checkout Bug</span>
+                <strong style={{ display: 'block', marginBottom: 6 }}>Clipped / Hidden Buttons</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: 0 }}>
+                  Detects when CSS overflow or z-index hides your Buy, Sign Up, or Checkout button.
+                </p>
+              </div>
+              <div className="card">
+                <span className="badge warn" style={{ marginBottom: 10 }}>Mobile 390px</span>
+                <strong style={{ display: 'block', marginBottom: 6 }}>Broken Mobile Menus</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: 0 }}>
+                  Flags overlapping navbars, text collisions, and horizontal page overflow on mobile.
+                </p>
+              </div>
+              <div className="card">
+                <span className="badge indigo" style={{ marginBottom: 10 }}>Runtime Signal</span>
+                <strong style={{ display: 'block', marginBottom: 6 }}>500 Assets &amp; JS Crashes</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: 0 }}>
+                  Captures broken images, failed CSS/JS files, and console errors alongside screenshots.
+                </p>
+              </div>
+              <div className="card">
+                <span className="badge ok" style={{ marginBottom: 10 }}>Zero Noise</span>
+                <strong style={{ display: 'block', marginBottom: 6 }}>Ignores Cookie Banners</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: 0 }}>
+                  Filters out rotating ads, timestamps, and chat widgets so you never get false alarms.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <section id="features" className="section">
           <div className="container">
