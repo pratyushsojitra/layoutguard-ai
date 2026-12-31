@@ -1159,7 +1159,11 @@ article.card:hover,
 }
 
 .sidebar {
-  width: 276px;
+  width: 286px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
   background: var(--bg-subtle);
   border-right: 1px solid var(--border);
   padding: 18px 14px;
@@ -1180,6 +1184,9 @@ article.card:hover,
   }
   .sidebar {
     width: 100%;
+    position: static;
+    height: auto;
+    overflow-y: visible;
     border-right: none;
     border-bottom: 1px solid var(--border);
   }

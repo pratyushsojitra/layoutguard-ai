@@ -1330,7 +1330,6 @@ export function App() {
     { key: 'channels', label: 'Alert Channels', icon: <BellIcon />, count: channels.length },
     { key: 'webhooks', label: 'Webhooks & CI/CD', icon: <WebhookIcon />, count: webhooks.length },
     { key: 'reports', label: 'Client Reports', icon: <FileReportIcon /> },
-    { key: 'billing', label: 'Billing & Plan', icon: <CreditCardIcon /> },
     { key: 'settings', label: 'Settings & Audit', icon: <SettingsIcon /> },
   ];
 
@@ -1418,7 +1417,7 @@ export function App() {
         <header className="topbar">
           <div>
             <strong style={{ fontSize: 16 }}>
-              {navItems.find((n) => n.key === tab)?.label ?? 'Dashboard'}
+              {tab === 'billing' ? 'Billing & Plan' : (navItems.find((n) => n.key === tab)?.label ?? 'Dashboard')}
             </strong>
             {activeWorkspace && (
               <span className="badge indigo" style={{ marginLeft: 10 }}>
@@ -1426,16 +1425,27 @@ export function App() {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            className="primary sm"
-            onClick={() => {
-              setTab('overview');
-              setShowQuickMonitor(true);
-            }}
-          >
-            + Monitor Website
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className={tab === 'billing' ? 'secondary sm nav-item active' : 'secondary sm'}
+              style={{ width: 'auto' }}
+              onClick={() => selectTab('billing')}
+            >
+              <CreditCardIcon />
+              <span>Billing &amp; Plan</span>
+            </button>
+            <button
+              type="button"
+              className="primary sm"
+              onClick={() => {
+                setTab('overview');
+                setShowQuickMonitor(true);
+              }}
+            >
+              + Monitor Website
+            </button>
+          </div>
         </header>
 
         <main className="content">
