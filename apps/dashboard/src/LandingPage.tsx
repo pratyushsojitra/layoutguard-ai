@@ -1,5 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ApiClient } from './api.js';
+import {
+  ArrowRightIcon,
+  BrandLogoMark,
+  CheckIcon,
+  FileReportIcon,
+  LayersIcon,
+  MoonIcon,
+  PlayIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  SunIcon,
+} from './Icons.js';
 import type { LegalRoutePath } from './LegalPages.js';
 import { ButtonLoader, ScanRadarLoader } from './Loaders.js';
 
@@ -123,38 +135,47 @@ export function LandingPage({
       <header className="navbar">
         <div className="navbar-inner">
           <a href="/" className="brand">
-            <span className="brand-mark">LG</span>
-            <span>LayoutGuard AI</span>
+            <span className="brand-mark">
+              <BrandLogoMark />
+            </span>
+            <span>LayoutGuard</span>
           </a>
-          <nav className="nav-links" aria-label="Main navigation">
-            <a href="#features">Features</a>
-            <a href="#workflow">How it works</a>
+
+          <nav className="nav-center" aria-label="Main navigation">
+            <a href="#features">Product</a>
+            <a href="#workflow">Workflow</a>
             <a href="#pricing">Pricing</a>
             <a href="#faq">FAQ</a>
+          </nav>
+
+          <div className="nav-actions">
             {onToggleTheme && (
               <button
                 type="button"
                 className="lg-theme-toggle"
                 onClick={onToggleTheme}
                 aria-label="Toggle color theme"
+                title={theme === 'dark' ? 'Switch to Crisp White' : 'Switch to Obsidian Dark'}
               >
-                {theme === 'dark' ? '☀️ White' : '🌙 Dark'}
+                {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
               </button>
             )}
             {onDemoLogin && (
-              <button type="button" className="secondary sm" disabled={demoBusy} onClick={onDemoLogin}>
-                <ButtonLoader loading={demoBusy} loadingLabel="Opening Demo…">
-                  Live Demo
+              <button type="button" className="ghost sm" disabled={demoBusy} onClick={onDemoLogin}>
+                <ButtonLoader loading={demoBusy} loadingLabel="Opening…">
+                  <PlayIcon />
+                  <span>Live Demo</span>
                 </ButtonLoader>
               </button>
             )}
-            <button type="button" className="secondary sm" onClick={() => onOpenAuth('login')}>
+            <button type="button" className="ghost sm" onClick={() => onOpenAuth('login')}>
               Sign in
             </button>
-            <button type="button" className="primary sm" onClick={() => onOpenAuth('signup')}>
-              Start free
+            <button type="button" className="contrast sm" onClick={() => onOpenAuth('signup')}>
+              <span>Start free</span>
+              <ArrowRightIcon />
             </button>
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -164,15 +185,15 @@ export function LandingPage({
             <div>
               <div className="pill">
                 <span className="lg-live-dot" aria-hidden="true" />
-                <span>Visual QA &amp; Layout Regression Monitoring</span>
+                <span>Visual QA Infrastructure • Desktop &amp; Mobile Chromium</span>
               </div>
               <h1>
-                Ship fast. Catch <span className="hero-accent">broken layouts</span> before clients ever see them.
+                Catch <span className="hero-accent">broken layouts</span> before your clients ever do.
               </h1>
               <p className="hero-sub">
-                Uptime tools say <strong>200 OK</strong> even when CSS breaks, mobile menus overlap, or checkout CTAs
-                disappear. <strong>LayoutGuard AI</strong> (Layout Guard AI) runs isolated Desktop &amp; Mobile Chromium
-                checks and filters dynamic noise with schema-validated Vision AI.
+                Uptime pings say <strong>200 OK</strong> even when CSS collapses, mobile navbars overlap, or checkout
+                CTAs clip off-screen. <strong>LayoutGuard AI</strong> pairs deterministic DOM checks with schema-strict
+                Vision AI.
               </p>
 
               <form className="audit-bar" onSubmit={(e) => void handlePublicAudit(e)}>
@@ -180,12 +201,16 @@ export function LandingPage({
                   id="public-audit-url"
                   name="url"
                   type="url"
+                  autoComplete="url"
                   placeholder="https://your-client-site.com"
                   value={auditUrl}
                   onChange={(e) => setAuditUrl(e.target.value)}
                   required
                   aria-label="Website URL for instant visual audit"
                 />
+                <button type="button" className="sample-chip" onClick={() => setAuditUrl('https://example.com')}>
+                  example.com
+                </button>
                 <button type="submit" className="primary" disabled={auditSubmitting}>
                   <ButtonLoader loading={auditSubmitting} loadingLabel="Queuing…">
                     Run Free Audit
@@ -193,21 +218,19 @@ export function LandingPage({
                 </button>
               </form>
 
-              <div className="row" style={{ gap: 10, marginBottom: 10 }}>
-                <button
-                  type="button"
-                  className="secondary sm"
-                  onClick={() => setAuditUrl('https://example.com')}
-                >
-                  Try sample: example.com
-                </button>
+              <div className="row" style={{ gap: 10 }}>
                 {onDemoLogin && (
                   <button type="button" className="secondary sm" disabled={demoBusy} onClick={onDemoLogin}>
-                    <ButtonLoader loading={demoBusy} loadingLabel="Signing into Demo…">
-                      ⚡ Open 1-Click Live Demo Workspace
+                    <ButtonLoader loading={demoBusy} loadingLabel="Opening Workspace…">
+                      <PlayIcon />
+                      <span>Open Interactive Demo Workspace</span>
                     </ButtonLoader>
                   </button>
                 )}
+                <button type="button" className="ghost sm" onClick={() => onOpenAuth('signup')}>
+                  <span>View Agency Plan</span>
+                  <ArrowRightIcon />
+                </button>
               </div>
 
               {serverWaking && (
@@ -230,7 +253,7 @@ export function LandingPage({
                     badgeText={auditResult.status.toUpperCase()}
                   />
                 ) : (
-                  <div className="card" style={{ margin: '12px 0', padding: 16 }}>
+                  <div className="card" style={{ margin: '14px 0', padding: 18 }}>
                     {auditResult.status === 'failed' ? (
                       <div className="lg-alert danger">
                         <strong>Audit failed:</strong>{' '}
@@ -317,26 +340,34 @@ export function LandingPage({
                   </div>
                 ))}
 
-              {auditError && <div className="lg-alert danger" style={{ margin: '10px 0' }}>{auditError}</div>}
-              {demoError && <div className="lg-alert danger" style={{ margin: '10px 0' }}>{demoError}</div>}
+              {auditError && (
+                <div className="lg-alert danger" style={{ margin: '12px 0' }}>
+                  {auditError}
+                </div>
+              )}
+              {demoError && (
+                <div className="lg-alert danger" style={{ margin: '12px 0' }}>
+                  {demoError}
+                </div>
+              )}
 
               <div className="hero-metrics">
                 <div className="hero-metric-pill">
                   <strong>100% (30/30)</strong>
-                  <span>Benchmark regression catch rate</span>
+                  <span>Benchmark regression recall</span>
                 </div>
                 <div className="hero-metric-pill">
                   <strong>0% Noise</strong>
-                  <span>False positives on dynamic sites</span>
+                  <span>Dynamic banner false-alarm rate</span>
                 </div>
                 <div className="hero-metric-pill">
-                  <strong>2 Viewports</strong>
-                  <span>Desktop 1440px + Mobile 390px</span>
+                  <strong>$0 Gate</strong>
+                  <span>Vision AI skipped on clean runs</span>
                 </div>
               </div>
             </div>
 
-            {/* Interactive Visual Diff Showcase */}
+            {/* Architectural Wireframe Diff Inspector — Zero Chopped Words */}
             <div className="demo-window">
               <div className="demo-topbar">
                 <div className="demo-dots">
@@ -344,8 +375,10 @@ export function LandingPage({
                   <span />
                   <span />
                 </div>
-                <span>checkout-mobile • pixel diff 4.2%</span>
-                <span className="badge danger">Regression</span>
+                <span className="mono" style={{ fontSize: 11.5 }}>
+                  checkout-mobile • 4.20% diff
+                </span>
+                <span className="badge danger">Regression Flagged</span>
               </div>
               <div className="demo-stage">
                 <div className="split-box">
@@ -353,43 +386,62 @@ export function LandingPage({
                   <div className="split-divider" style={{ left: `${sliderPct}%` }} aria-hidden="true">
                     <span className="split-handle">↔</span>
                   </div>
+
+                  {/* Layer 1: Approved Baseline Wireframe */}
                   <div className="split-layer split-before" style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}>
-                    <div className="mock-nav">
-                      <span>Acme Storefront</span>
-                      <span style={{ color: 'var(--ok)' }}>Baseline ✓</span>
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Pro Plan Checkout — $49/mo</div>
-                      <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 12 }}>
-                        Desktop &amp; Mobile layouts verified. Zero console errors.
-                      </div>
-                      <span className="mock-cta" style={{ background: '#4f46e5', color: '#fff' }}>
-                        Complete Checkout
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="badge ok">Baseline Verified</span>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                        1440×900 • 0 errors
                       </span>
+                    </div>
+                    <div className="wire-grid">
+                      <div className="wire-panel">
+                        <div>
+                          <div className="wire-line" style={{ width: '58%' }} />
+                          <div className="wire-line" style={{ width: '88%', opacity: 0.55 }} />
+                          <div className="wire-line" style={{ width: '70%', opacity: 0.4 }} />
+                        </div>
+                        <span className="wire-btn ok">Checkout CTA</span>
+                      </div>
+                      <div className="wire-panel">
+                        <div>
+                          <div className="wire-line" style={{ width: '48%' }} />
+                          <div className="wire-line" style={{ width: '82%', opacity: 0.55 }} />
+                        </div>
+                        <span className="badge ok">0px overflow</span>
+                      </div>
                     </div>
                   </div>
 
+                  {/* Layer 2: Broken Post-Deploy Wireframe */}
                   <div className="split-layer split-after" style={{ clipPath: `inset(0 0 0 ${sliderPct}%)` }}>
-                    <div className="mock-nav">
-                      <span>Acme Storefront</span>
-                      <span style={{ color: 'var(--danger)' }}>After Deploy ✕</span>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="badge ok">Baseline</span>
+                      <span className="badge danger">After Deploy • Clipped</span>
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4, color: 'var(--danger)' }}>
-                        Pro Plan Checkout (CTA Clipped!)
+                    <div className="wire-grid">
+                      <div className="wire-panel">
+                        <div>
+                          <div className="wire-line" style={{ width: '58%' }} />
+                          <div className="wire-line" style={{ width: '88%', opacity: 0.55 }} />
+                        </div>
+                        <span className="wire-btn ok">Checkout CTA</span>
                       </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--danger)', marginBottom: 12 }}>
-                        Horizontal overflow detected • 500 GET /cart.js
+                      <div className="wire-panel" style={{ borderColor: 'var(--danger-border)' }}>
+                        <div>
+                          <div className="wire-line" style={{ width: '65%', background: 'var(--danger-border)' }} />
+                          <div className="wire-line" style={{ width: '92%', background: 'var(--danger-border)' }} />
+                        </div>
+                        <span className="wire-btn broken">CTA +28px Clipped</span>
                       </div>
-                      <span className="mock-cta" style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid var(--danger-border)' }}>
-                        [Button Off-Screen]
-                      </span>
                     </div>
                   </div>
                 </div>
 
                 <div className="row" style={{ marginTop: 14, justifyContent: 'space-between' }}>
                   <label
+                    htmlFor="hero-diff-slider"
                     style={{
                       fontSize: 12,
                       color: 'var(--muted)',
@@ -399,17 +451,19 @@ export function LandingPage({
                       flex: 1,
                     }}
                   >
-                    <span>Drag diff slider</span>
+                    <span>Compare slider</span>
                     <input
+                      id="hero-diff-slider"
+                      name="sliderPct"
                       type="range"
-                      min={10}
-                      max={90}
+                      min={15}
+                      max={85}
                       value={sliderPct}
                       onChange={(e) => setSliderPct(Number(e.target.value))}
                       style={{ flex: 1, padding: 0, border: 'none' }}
                     />
                   </label>
-                  <span className="badge indigo">AI: Clipped CTA + 500 JS error</span>
+                  <span className="badge indigo">AI: Clipped CTA + 500 /cart.js</span>
                 </div>
               </div>
             </div>
@@ -418,44 +472,56 @@ export function LandingPage({
 
         <div className="logo-strip">
           <div className="container logo-strip-inner">
-            <span>DESIGNED FOR:</span>
+            <span>Built for modern teams</span>
             <span>WordPress &amp; WooCommerce Agencies</span>
             <span>Webflow Studios</span>
             <span>Shopify Plus Teams</span>
-            <span>SaaS CI/CD Pipelines</span>
+            <span>Next.js CI/CD Pipelines</span>
           </div>
         </div>
 
         <section id="features" className="section">
           <div className="container">
             <div className="section-header">
-              <h2>Enterprise-grade visual QA without noisy false alerts</h2>
+              <span className="section-eyebrow">Architecture</span>
+              <h2>Enterprise visual QA without noisy false alerts</h2>
               <p>Catch layout shifts, clipped CTAs, broken images, and JS errors across every client URL.</p>
             </div>
             <div className="grid-3">
               <article className="card interactive">
-                <span className="badge ok">Stage 1 • $0 AI Cost</span>
+                <div className="icon-box">
+                  <ShieldCheckIcon />
+                </div>
                 <h3>Deterministic Pixel &amp; DOM Gate</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Clean pages pass via perceptual pixel diff, structural DOM hash, overflow checks, and console/5xx
-                  asset tracking—skipping Vision AI completely when unchanged.
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 14 }}>
+                  Clean pages pass via perceptual pixel diff, DOM hash, overflow bounds, and console/5xx tracking—skipping
+                  Vision AI at $0 cost.
                 </p>
+                <span className="badge ok">Stage 1 • Zero AI Cost</span>
               </article>
+
               <article className="card interactive">
-                <span className="badge indigo">Stage 2 • Strict JSON AI</span>
-                <h3>Ignore Dynamic Noise Safely</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Mask rotating banners and let schema-validated Vision AI ignore harmless clock/KPI updates—while never
-                  suppressing broken assets or clipped CTAs.
+                <div className="icon-box">
+                  <SparklesIcon />
+                </div>
+                <h3>Noise-Filtered Vision AI</h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 14 }}>
+                  Mask rotating banners and let schema-validated Vision AI ignore harmless dynamic copy—while never
+                  hiding real layout or asset breakage.
                 </p>
+                <span className="badge indigo">Stage 2 • Strict JSON Schema</span>
               </article>
+
               <article className="card interactive">
-                <span className="badge">Client Proof</span>
-                <h3>Shareable Agency QA Reports</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Generate a clean read-only reliability URL for clients proving every plugin update and production
+                <div className="icon-box">
+                  <FileReportIcon />
+                </div>
+                <h3>Shareable Agency Proof</h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 14 }}>
+                  Generate a clean read-only reliability link for retainers proving every CMS update and production
                   deploy passed visual inspection.
                 </p>
+                <span className="badge">Signed Read-Only URL</span>
               </article>
             </div>
           </div>
@@ -464,29 +530,39 @@ export function LandingPage({
         <section id="workflow" className="section section-subtle">
           <div className="container">
             <div className="section-header">
-              <h2>Baseline to Slack alert in 3 simple steps</h2>
-              <p>Explicit human-approved baselines ensure regressions are never silently accepted.</p>
+              <span className="section-eyebrow">Workflow</span>
+              <h2>Approved baseline to Slack alert in 3 steps</h2>
+              <p>Human-approved baselines ensure visual regressions are never silently accepted.</p>
             </div>
             <div className="grid-3">
               <div className="card">
-                <strong>1. Capture Approved Baseline</strong>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Paste any URL or import your XML sitemap to capture Desktop (1440×900) and Mobile (390×844)
-                  baselines.
+                <span className="step-num">STEP 01</span>
+                <div className="icon-box">
+                  <LayersIcon />
+                </div>
+                <strong>Capture Approved Baseline</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 0 }}>
+                  Paste a URL or import your XML sitemap to store Desktop (1440×900) and Mobile (390×844) baselines.
                 </p>
               </div>
               <div className="card">
-                <strong>2. Trigger on Schedule or Deploy</strong>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Monitor automatically on cron schedules or trigger instantly via GitHub Actions, Vercel, or Webflow
-                  webhooks.
+                <span className="step-num">STEP 02</span>
+                <div className="icon-box">
+                  <PlayIcon />
+                </div>
+                <strong>Run on Schedule or Deploy</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 0 }}>
+                  Monitor on cron cadences or trigger automatically from GitHub Actions, Vercel, or Webflow webhooks.
                 </p>
               </div>
               <div className="card">
-                <strong>3. Inspect Side-by-Side Diff</strong>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Review visual diff overlays, AI fix suggestions, and root-cause runtime errors—then mark fixed or
-                  approve baseline.
+                <span className="step-num">STEP 03</span>
+                <div className="icon-box">
+                  <CheckIcon />
+                </div>
+                <strong>Inspect Side-by-Side Diff</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 0 }}>
+                  Review pixel diff overlays, AI CSS fix hints, and runtime errors—then mark fixed or promote baseline.
                 </p>
               </div>
             </div>
@@ -496,73 +572,78 @@ export function LandingPage({
         <section id="pricing" className="section">
           <div className="container">
             <div className="section-header">
-              <h2>Simple pricing that scales with your client list</h2>
+              <span className="section-eyebrow">Pricing</span>
+              <h2>Predictable pricing as your client roster grows</h2>
               <p>Start free with full SSRF isolation and Playwright Desktop + Mobile checks.</p>
             </div>
             <div className="grid-4">
-              <div className="card">
+              <div className="card pricing-card">
                 <strong>Starter</strong>
                 <div className="price">
-                  $0<span>/month</span>
+                  $0<span>/mo</span>
                 </div>
+                <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>For personal sites &amp; evaluation.</p>
                 <ul className="feature-list">
-                  <li>✓ 3 monitored URLs • Daily checks</li>
-                  <li>✓ Desktop + Mobile screenshots</li>
-                  <li>✓ 100 Vision AI checks / month</li>
-                  <li>✓ 7-day artifact retention</li>
+                  <li><CheckIcon /><span>3 monitored URLs • Daily</span></li>
+                  <li><CheckIcon /><span>Desktop + Mobile captures</span></li>
+                  <li><CheckIcon /><span>100 Vision AI checks / mo</span></li>
+                  <li><CheckIcon /><span>7-day artifact retention</span></li>
                 </ul>
-                <button type="button" className="secondary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
+                <button type="button" className="secondary pricing-cta" onClick={() => onOpenAuth('signup')}>
                   Start Free
                 </button>
               </div>
 
-              <div className="card">
+              <div className="card pricing-card">
                 <strong>Solo</strong>
                 <div className="price">
-                  $29<span>/month</span>
+                  $29<span>/mo</span>
                 </div>
+                <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>For indie builders &amp; freelancers.</p>
                 <ul className="feature-list">
-                  <li>✓ 15 monitored URLs • 6h checks</li>
-                  <li>✓ Slack &amp; Email alert channels</li>
-                  <li>✓ 500 Vision AI checks / month</li>
-                  <li>✓ 90-day incident retention</li>
+                  <li><CheckIcon /><span>15 monitored URLs • 6h checks</span></li>
+                  <li><CheckIcon /><span>Slack &amp; Email alert channels</span></li>
+                  <li><CheckIcon /><span>500 Vision AI checks / mo</span></li>
+                  <li><CheckIcon /><span>90-day incident retention</span></li>
                 </ul>
-                <button type="button" className="secondary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
+                <button type="button" className="secondary pricing-cta" onClick={() => onOpenAuth('signup')}>
                   Choose Solo
                 </button>
               </div>
 
-              <div className="card highlight">
+              <div className="card pricing-card highlight">
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <strong>Agency</strong>
                   <span className="badge indigo">Popular</span>
                 </div>
                 <div className="price">
-                  $59<span>/month</span>
+                  $59<span>/mo</span>
                 </div>
+                <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>For client retainers &amp; studios.</p>
                 <ul className="feature-list">
-                  <li>✓ 60 monitored URLs • Hourly checks</li>
-                  <li>✓ Shareable read-only QA reports</li>
-                  <li>✓ 2,000 Vision AI checks / month</li>
-                  <li>✓ CI/CD deploy webhooks + GST billing</li>
+                  <li><CheckIcon /><span>60 monitored URLs • Hourly</span></li>
+                  <li><CheckIcon /><span>Shareable read-only reports</span></li>
+                  <li><CheckIcon /><span>2,000 Vision AI checks / mo</span></li>
+                  <li><CheckIcon /><span>CI/CD webhooks + GST billing</span></li>
                 </ul>
-                <button type="button" className="primary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
+                <button type="button" className="primary pricing-cta" onClick={() => onOpenAuth('signup')}>
                   Start with Agency
                 </button>
               </div>
 
-              <div className="card">
+              <div className="card pricing-card">
                 <strong>Team</strong>
                 <div className="price">
-                  $129<span>/month</span>
+                  $129<span>/mo</span>
                 </div>
+                <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>For high-frequency SaaS deploys.</p>
                 <ul className="feature-list">
-                  <li>✓ 150 monitored URLs • 5-min checks</li>
-                  <li>✓ Priority scheduled + CI/CD queue</li>
-                  <li>✓ 6,000 Vision AI checks / month</li>
-                  <li>✓ 90-day audit &amp; artifact retention</li>
+                  <li><CheckIcon /><span>150 monitored URLs • 5-min</span></li>
+                  <li><CheckIcon /><span>Priority deploy &amp; cron queue</span></li>
+                  <li><CheckIcon /><span>6,000 Vision AI checks / mo</span></li>
+                  <li><CheckIcon /><span>90-day audit &amp; artifact log</span></li>
                 </ul>
-                <button type="button" className="secondary" style={{ width: '100%' }} onClick={() => onOpenAuth('signup')}>
+                <button type="button" className="secondary pricing-cta" onClick={() => onOpenAuth('signup')}>
                   Choose Team
                 </button>
               </div>
@@ -573,28 +654,29 @@ export function LandingPage({
         <section id="faq" className="section section-subtle">
           <div className="container">
             <div className="section-header">
-              <h2>Frequently Asked Questions</h2>
+              <span className="section-eyebrow">FAQ</span>
+              <h2>Common engineering questions</h2>
             </div>
             <div className="grid-3">
               <div className="card">
                 <strong>How is this different from UptimeRobot?</strong>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Uptime monitors only verify HTTP 200. LayoutGuard AI renders your page in Chromium to catch CSS
-                  breakage, overlapping navbars, clipped CTAs, and JavaScript console errors.
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 0 }}>
+                  Uptime monitors only verify HTTP 200. LayoutGuard renders Chromium across Desktop and Mobile to catch CSS
+                  breakage, overlapping menus, clipped CTAs, and JS console errors.
                 </p>
               </div>
               <div className="card">
                 <strong>How do you prevent false alarms?</strong>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Mask volatile CSS selectors per page, and let Stage 2 Vision AI filter dynamic hero banners while
-                  never suppressing real console or 5xx asset failures.
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 0 }}>
+                  Mask volatile CSS selectors per page, and let Stage 2 Vision AI filter dynamic carousels while never
+                  suppressing real console or 5xx asset failures.
                 </p>
               </div>
               <div className="card">
-                <strong>Is my workspace data isolated?</strong>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  Yes. Every tenant query runs under PostgreSQL Row-Level Security (RLS) and browser checks execute in
-                  ephemeral, SSRF-isolated contexts.
+                <strong>Is workspace tenant data isolated?</strong>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 0 }}>
+                  Yes. Every tenant query enforces PostgreSQL Row-Level Security (RLS) and browser checks execute in
+                  ephemeral, SSRF-protected contexts.
                 </p>
               </div>
             </div>
@@ -603,8 +685,8 @@ export function LandingPage({
       </main>
 
       <footer className="container footer">
-        <span>© {new Date().getFullYear()} LayoutGuard AI — Automated Visual QA &amp; Layout Monitoring</span>
-        <nav aria-label="Footer legal links" style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+        <span>© {new Date().getFullYear()} LayoutGuard AI — Visual Regression &amp; Layout Monitoring</span>
+        <nav aria-label="Footer legal links" style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
           {(
             [
               ['/terms', 'Terms'],

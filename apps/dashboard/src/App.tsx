@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ApiClient,
   humanizeRunFailureCode,
@@ -13,6 +13,22 @@ import {
   type WorkspaceSummary,
 } from './api.js';
 import { DiffViewer } from './DiffViewer.js';
+import {
+  ActivityIcon,
+  AlertIcon,
+  BellIcon,
+  BrandLogoMark,
+  CreditCardIcon,
+  FileReportIcon,
+  HomeGridIcon,
+  LayersIcon,
+  LogOutIcon,
+  MoonIcon,
+  PlayIcon,
+  SettingsIcon,
+  SunIcon,
+  WebhookIcon,
+} from './Icons.js';
 import { LandingPage } from './LandingPage.js';
 import { isLegalRoute, LegalPage, type LegalRoutePath } from './LegalPages.js';
 import { ButtonLoader, DashboardSkeleton, ScanRadarLoader, TopProgressBar } from './Loaders.js';
@@ -947,15 +963,21 @@ export function App() {
     }
 
     return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '48px 16px' }}>
+      <div className="auth-shell">
         <TopProgressBar active={busy || demoBusy || serverWaking} />
-        <div className="card" style={{ maxWidth: 440, margin: '0 auto' }}>
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
-            <button type="button" className="secondary sm" onClick={() => setShowAuth(false)}>
+        <div className="auth-card">
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 18 }}>
+            <button type="button" className="ghost sm" onClick={() => setShowAuth(false)}>
               ← Back to Home
             </button>
-            <button type="button" className="lg-theme-toggle" onClick={toggleTheme} aria-label="Toggle color theme">
-              {theme === 'dark' ? '☀️ White' : '🌙 Dark'}
+            <button
+              type="button"
+              className="lg-theme-toggle"
+              onClick={toggleTheme}
+              aria-label="Toggle color theme"
+              title={theme === 'dark' ? 'Switch to Crisp White' : 'Switch to Obsidian Dark'}
+            >
+              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
             </button>
           </div>
           {serverWaking && (
@@ -966,17 +988,21 @@ export function App() {
             />
           )}
           <div className="brand" style={{ marginBottom: 6 }}>
-            <span className="brand-mark">LG</span>
-            <span>LayoutGuard AI</span>
+            <span className="brand-mark">
+              <BrandLogoMark />
+            </span>
+            <span>LayoutGuard</span>
           </div>
-          <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 0 }}>
-            Sign in or create your agency workspace
+          <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '0 0 18px' }}>
+            Sign in or create your agency visual QA workspace.
           </p>
 
-          <div className="row" style={{ marginBottom: 16 }}>
+          <div className="segmented" role="tablist" aria-label="Authentication mode">
             <button
               type="button"
-              className={authMode === 'login' ? 'primary sm' : 'secondary sm'}
+              role="tab"
+              aria-selected={authMode === 'login'}
+              className={authMode === 'login' ? 'active' : ''}
               onClick={() => {
                 setError(null);
                 setInfo(null);
@@ -987,7 +1013,9 @@ export function App() {
             </button>
             <button
               type="button"
-              className={authMode === 'signup' ? 'primary sm' : 'secondary sm'}
+              role="tab"
+              aria-selected={authMode === 'signup'}
+              className={authMode === 'signup' ? 'active' : ''}
               onClick={() => {
                 setError(null);
                 setInfo(null);
@@ -1132,55 +1160,100 @@ export function App() {
               </button>
             </div>
           ) : (
-            <form onSubmit={(e) => void handleAuth(e)} style={{ display: 'grid', gap: 10 }}>
+            <form onSubmit={(e) => void handleAuth(e)} style={{ display: 'grid', gap: 12 }}>
               {authMode === 'forgot' ? (
                 <>
                   <div style={{ fontSize: 13, color: 'var(--muted)' }}>
                     Enter your account email and we will send you a password reset link.
                   </div>
-                  <input
-                    type="email"
-                    placeholder="Work email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
+                  <div>
+                    <label htmlFor="auth-forgot-email" className="field-label">
+                      Work Email
+                    </label>
+                    <input
+                      id="auth-forgot-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      style={{ width: '100%' }}
+                      placeholder="you@agency.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
                 </>
               ) : authMode === 'reset' ? (
                 <>
                   <div style={{ fontSize: 13, color: 'var(--muted)' }}>Choose a new password for your account.</div>
-                  <input
-                    type="password"
-                    placeholder="New password (min 10 chars)"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                  />
+                  <div>
+                    <label htmlFor="auth-reset-password" className="field-label">
+                      New Password
+                    </label>
+                    <input
+                      id="auth-reset-password"
+                      name="newPassword"
+                      type="password"
+                      autoComplete="new-password"
+                      style={{ width: '100%' }}
+                      placeholder="Min 10 characters"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                    />
+                  </div>
                 </>
               ) : (
                 <>
                   {authMode === 'signup' && (
+                    <div>
+                      <label htmlFor="auth-display-name" className="field-label">
+                        Full Name
+                      </label>
+                      <input
+                        id="auth-display-name"
+                        name="displayName"
+                        autoComplete="name"
+                        style={{ width: '100%' }}
+                        placeholder="Alex Morgan"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        required
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label htmlFor="auth-email" className="field-label">
+                      Work Email
+                    </label>
                     <input
-                      placeholder="Full name"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
+                      id="auth-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      style={{ width: '100%' }}
+                      placeholder="you@agency.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
                       required
                     />
-                  )}
-                  <input
-                    type="email"
-                    placeholder="Work email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                  <input
-                    type="password"
-                    placeholder="Password (min 10 chars)"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
+                  </div>
+                  <div>
+                    <label htmlFor="auth-password" className="field-label">
+                      Password
+                    </label>
+                    <input
+                      id="auth-password"
+                      name="password"
+                      type="password"
+                      autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                      style={{ width: '100%' }}
+                      placeholder="Password (min 10 chars)"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
                 </>
               )}
               <button type="submit" className="primary" disabled={busy}>
@@ -1208,7 +1281,7 @@ export function App() {
             </form>
           )}
           {authMode === 'login' && (
-            <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+            <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
               {DEMO_EMAIL && DEMO_PASSWORD && (
                 <button
                   type="button"
@@ -1218,14 +1291,15 @@ export function App() {
                   onClick={() => void handleDemoLogin()}
                 >
                   <ButtonLoader loading={demoBusy} loadingLabel="Opening Live Demo…">
-                    ⚡ 1-Click Live Demo Sign In
+                    <PlayIcon />
+                    <span>1-Click Live Demo Sign In</span>
                   </ButtonLoader>
                 </button>
               )}
               <div style={{ textAlign: 'right' }}>
                 <button
                   type="button"
-                  className="secondary sm"
+                  className="ghost sm"
                   onClick={() => {
                     setError(null);
                     setInfo(null);
@@ -1237,8 +1311,8 @@ export function App() {
               </div>
             </div>
           )}
-          {error && <p className="error">{error}</p>}
-          {info && <p style={{ color: 'var(--ok)', fontSize: 13.5 }}>{info}</p>}
+          {error && <div className="lg-alert danger" style={{ marginTop: 12 }}>{error}</div>}
+          {info && <div className="lg-alert ok" style={{ marginTop: 12 }}>{info}</div>}
         </div>
       </div>
     );
@@ -1248,27 +1322,31 @@ export function App() {
   const openIncidentsCount = incidents.filter((i) => i.status === 'open' || i.status === 'acknowledged').length;
   const aiSkippedCount = runs.filter((r) => !r.ai_called && r.status === 'passed').length;
 
-  const navItems: Array<{ key: TabKey; label: string; count?: number }> = [
-    { key: 'overview', label: 'Overview' },
-    { key: 'projects', label: 'Projects & Pages', count: pages.length },
-    { key: 'runs', label: 'Check Runs', count: runs.length },
-    { key: 'incidents', label: 'Incidents', count: openIncidentsCount },
-    { key: 'channels', label: 'Alert Channels', count: channels.length },
-    { key: 'webhooks', label: 'Webhooks & CI/CD', count: webhooks.length },
-    { key: 'reports', label: 'Client Reports' },
-    { key: 'billing', label: 'Billing & Plan' },
-    { key: 'settings', label: 'Settings & Audit' },
+  const navItems: Array<{ key: TabKey; label: string; icon: ReactNode; count?: number }> = [
+    { key: 'overview', label: 'Overview', icon: <HomeGridIcon /> },
+    { key: 'projects', label: 'Projects & Pages', icon: <LayersIcon />, count: pages.length },
+    { key: 'runs', label: 'Check Runs', icon: <ActivityIcon />, count: runs.length },
+    { key: 'incidents', label: 'Incidents', icon: <AlertIcon />, count: openIncidentsCount },
+    { key: 'channels', label: 'Alert Channels', icon: <BellIcon />, count: channels.length },
+    { key: 'webhooks', label: 'Webhooks & CI/CD', icon: <WebhookIcon />, count: webhooks.length },
+    { key: 'reports', label: 'Client Reports', icon: <FileReportIcon /> },
+    { key: 'billing', label: 'Billing & Plan', icon: <CreditCardIcon /> },
+    { key: 'settings', label: 'Settings & Audit', icon: <SettingsIcon /> },
   ];
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand" style={{ padding: '4px 6px' }}>
-          <span className="brand-mark">LG</span>
-          <span>LayoutGuard AI</span>
+          <span className="brand-mark">
+            <BrandLogoMark />
+          </span>
+          <span>LayoutGuard</span>
         </div>
 
         <select
+          id="workspace-selector"
+          name="workspaceId"
           value={activeWs}
           onChange={(e) => setActiveWs(e.target.value)}
           aria-label="Workspace selector"
@@ -1290,23 +1368,36 @@ export function App() {
               className={`nav-item ${tab === item.key ? 'active' : ''}`}
               onClick={() => selectTab(item.key)}
             >
-              <span>{item.label}</span>
+              <span className="nav-item-label">
+                {item.icon}
+                <span>{item.label}</span>
+              </span>
               {item.count !== undefined && <span className="badge">{item.count}</span>}
             </button>
           ))}
         </nav>
 
-        <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 12.5 }}>
+        <div style={{ marginTop: 'auto', paddingTop: 14, borderTop: '1px solid var(--border)', fontSize: 12.5 }}>
           <button
             type="button"
             className="lg-theme-toggle"
-            style={{ width: '100%', marginBottom: 10 }}
+            style={{ width: '100%', marginBottom: 12 }}
             onClick={toggleTheme}
           >
-            {theme === 'dark' ? '☀️ Switch to White Theme' : '🌙 Switch to Dark Theme'}
+            {theme === 'dark' ? (
+              <>
+                <SunIcon />
+                <span>White Theme</span>
+              </>
+            ) : (
+              <>
+                <MoonIcon />
+                <span>Obsidian Theme</span>
+              </>
+            )}
           </button>
           <div style={{ fontWeight: 600 }}>{user.displayName}</div>
-          <div style={{ color: 'var(--muted)', marginBottom: 8 }}>{user.email}</div>
+          <div style={{ color: 'var(--muted)', marginBottom: 10 }}>{user.email}</div>
           <button
             type="button"
             className="secondary sm"
@@ -1315,7 +1406,8 @@ export function App() {
             onClick={() => void handleLogout()}
           >
             <ButtonLoader loading={logoutBusy} loadingLabel="Signing out…">
-              Sign out
+              <LogOutIcon />
+              <span>Sign out</span>
             </ButtonLoader>
           </button>
         </div>
@@ -1730,7 +1822,7 @@ export function App() {
                           origin only.
                         </p>
                         <form
-                          className="row"
+                          style={{ display: 'grid', gap: 12 }}
                           onSubmit={async (e) => {
                             e.preventDefault();
                             setError(null);
@@ -1763,35 +1855,67 @@ export function App() {
                             }
                           }}
                         >
-                          <input
-                            style={{ flex: '1 1 200px', minWidth: 185 }}
-                            placeholder="Header name (e.g. Authorization)"
-                            value={stagingHeaderKey}
-                            onChange={(e) => setStagingHeaderKey(e.target.value)}
-                          />
-                          <input
-                            style={{ flex: '1 1 200px', minWidth: 185 }}
-                            placeholder="Header value (e.g. Bearer ...)"
-                            value={stagingHeaderVal}
-                            onChange={(e) => setStagingHeaderVal(e.target.value)}
-                          />
-                          <input
-                            style={{ flex: '1 1 180px', minWidth: 170 }}
-                            placeholder="Cookie name (optional)"
-                            value={stagingCookieName}
-                            onChange={(e) => setStagingCookieName(e.target.value)}
-                          />
-                          <input
-                            style={{ flex: '1 1 180px', minWidth: 170 }}
-                            placeholder="Cookie value (optional)"
-                            value={stagingCookieVal}
-                            onChange={(e) => setStagingCookieVal(e.target.value)}
-                          />
-                          <button type="submit" className="primary sm" disabled={actionKey === `authSave:${stagingAuthPid}`}>
-                            <ButtonLoader loading={actionKey === `authSave:${stagingAuthPid}`} loadingLabel="Encrypting…">
-                              Save Staging Auth
-                            </ButtonLoader>
-                          </button>
+                          <div className="grid-2">
+                            <div>
+                              <label htmlFor="staging-header-key" className="field-label">
+                                Header Name
+                              </label>
+                              <input
+                                id="staging-header-key"
+                                name="stagingHeaderKey"
+                                style={{ width: '100%' }}
+                                placeholder="e.g. Authorization"
+                                value={stagingHeaderKey}
+                                onChange={(e) => setStagingHeaderKey(e.target.value)}
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="staging-header-val" className="field-label">
+                                Header Value
+                              </label>
+                              <input
+                                id="staging-header-val"
+                                name="stagingHeaderVal"
+                                style={{ width: '100%' }}
+                                placeholder="e.g. Bearer staging_token"
+                                value={stagingHeaderVal}
+                                onChange={(e) => setStagingHeaderVal(e.target.value)}
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="staging-cookie-name" className="field-label">
+                                Cookie Name (optional)
+                              </label>
+                              <input
+                                id="staging-cookie-name"
+                                name="stagingCookieName"
+                                style={{ width: '100%' }}
+                                placeholder="e.g. preview_bypass"
+                                value={stagingCookieName}
+                                onChange={(e) => setStagingCookieName(e.target.value)}
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="staging-cookie-val" className="field-label">
+                                Cookie Value (optional)
+                              </label>
+                              <input
+                                id="staging-cookie-val"
+                                name="stagingCookieVal"
+                                style={{ width: '100%' }}
+                                placeholder="Cookie secret value"
+                                value={stagingCookieVal}
+                                onChange={(e) => setStagingCookieVal(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                          <div className="row" style={{ justifyContent: 'flex-end' }}>
+                            <button type="submit" className="primary sm" disabled={actionKey === `authSave:${stagingAuthPid}`}>
+                              <ButtonLoader loading={actionKey === `authSave:${stagingAuthPid}`} loadingLabel="Encrypting…">
+                                Save Staging Auth
+                              </ButtonLoader>
+                            </button>
+                          </div>
                         </form>
                       </div>
                     )}

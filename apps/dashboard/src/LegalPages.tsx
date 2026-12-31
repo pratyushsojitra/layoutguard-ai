@@ -1,3 +1,5 @@
+import { BrandLogoMark, MoonIcon, SunIcon } from './Icons.js';
+
 export type LegalRoutePath = '/terms' | '/privacy' | '/refund-policy' | '/contact';
 
 export function isLegalRoute(pathname: string): pathname is LegalRoutePath {
@@ -32,10 +34,12 @@ export function LegalPage({ path, onNavigate, onBackHome, theme = 'dark', onTogg
               onBackHome();
             }}
           >
-            <span className="brand-mark">LG</span>
-            <span>LayoutGuard AI</span>
+            <span className="brand-mark">
+              <BrandLogoMark />
+            </span>
+            <span>LayoutGuard</span>
           </a>
-          <nav className="nav-links" aria-label="Legal navigation">
+          <nav className="nav-center" aria-label="Legal navigation">
             <a
               href="/terms"
               onClick={(e) => {
@@ -72,6 +76,8 @@ export function LegalPage({ path, onNavigate, onBackHome, theme = 'dark', onTogg
             >
               Contact
             </a>
+          </nav>
+          <div className="nav-actions">
             {onToggleTheme && (
               <button
                 type="button"
@@ -79,13 +85,13 @@ export function LegalPage({ path, onNavigate, onBackHome, theme = 'dark', onTogg
                 onClick={onToggleTheme}
                 aria-label="Toggle color theme"
               >
-                {theme === 'dark' ? '☀️ White' : '🌙 Dark'}
+                {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
               </button>
             )}
             <button type="button" className="secondary sm" onClick={onBackHome}>
-              ← Back to Home
+              ← Home
             </button>
-          </nav>
+          </div>
         </div>
       </header>
 
