@@ -138,6 +138,9 @@ export function sanitizeErrorCode(err: unknown): string {
     return trimmed;
   }
   const lower = trimmed.toLowerCase();
+  if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT' || lower.includes('enoent')) {
+    return 'artifact_missing';
+  }
   if (lower.includes('etimedout') || lower.includes('timeout')) {
     return lower.includes('browser') || lower.includes('capture') ? 'browser_timeout' : 'network_timeout';
   }

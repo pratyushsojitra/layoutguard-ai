@@ -192,6 +192,7 @@ function mergeRunStatus(
 
   const baselineMap = new Map(existingBaselines.rows.map((b) => [b.viewport, b]));
 
+  let baselineRecaptured = 0;
   const allLayoutIssues: LayoutFindingInput[] = [];
   for (const cap of captures) {
     maxLoadTimeMs = Math.max(maxLoadTimeMs, cap.loadTimeMs);
@@ -208,7 +209,46 @@ function mergeRunStatus(
     allConsoleErrors.push(...netNewConsoleErrors);
     allNetworkFailures.push(...netNewNetworkFailures);
 
-    const basePng = await deps.artifacts.getObject(base.artifact_key);
+    let basePng: Buffer;
+    try {
+      basePng = await deps.artifacts.getObject(base.artifact_key);
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') {
+        let approverId = approvedBy ?? page.created_by ?? null;
+        if (!approverId) {
+          const ownerRes = await deps.pool.query<{ user_id: string }>(
+            `SELECT user_id FROM app.workspace_members
+             WHERE workspace_id = $1 AND role = 'owner'
+             ORDER BY created_at ASC LIMIT 1`,
+            [page.workspace_id],
+          );
+          approverId = ownerRes.rows[0]?.user_id ?? null;
+        }
+        if (approverId) {
+          const freshKey = `${page.workspace_id}/baselines/${pageId}/${runId}-${cap.viewport}.png`;
+          await deps.artifacts.putObject(freshKey, cap.pngBuffer, 'image/png');
+          await deps.pool.query(
+            `INSERT INTO app.baselines
+               (workspace_id, page_id, viewport, artifact_key, dom_hash, browser_version, mask_config_version, approved_by, console_signatures, network_signatures)
+             VALUES ($1, $2, $3, $4, $5, 'playwright', 1, $6, $7::jsonb, $8::jsonb)`,
+            [
+              page.workspace_id,
+              pageId,
+              cap.viewport,
+              freshKey,
+              cap.domHash,
+              approverId,
+              JSON.stringify(cap.newConsoleErrors),
+              JSON.stringify(cap.criticalNetworkFailures),
+            ],
+          );
+          baselineRecaptured++;
+          continue;
+        }
+      }
+      throw err;
+    }
     const curKey = `${page.workspace_id}/runs/${runId}/${cap.viewport}.png`;
     await deps.artifacts.putObject(curKey, cap.pngBuffer, 'image/png');
     savedArtifacts.push({ key: curKey, kind: 'current', bytes: cap.pngBuffer.length });
@@ -391,6 +431,14 @@ function mergeRunStatus(
         JSON.stringify(findings),
       ],
     );
+  }
+
+  if (baselineRecaptured > 0 && savedArtifacts.length === 0) {
+    await deps.pool.query(
+      "UPDATE app.check_runs SET status = 'baseline_created', finished_at = now() WHERE id = $1",
+      [runId],
+    );
+    return;
   }
 
   const client = await deps.pool.connect();

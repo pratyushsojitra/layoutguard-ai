@@ -122,7 +122,9 @@ async function main() {
       const wsId = wsRes.rows[0]?.id;
       if (!wsId) return;
       const artRes = await workerPool.query(
-        'SELECT key, kind FROM app.artifacts WHERE workspace_id = $1',
+        `SELECT key, kind FROM app.artifacts WHERE workspace_id = $1
+         UNION
+         SELECT artifact_key AS key, 'baseline' AS kind FROM app.baselines WHERE workspace_id = $1`,
         [wsId],
       );
       await ensureArtifactFiles(store, artRes.rows);

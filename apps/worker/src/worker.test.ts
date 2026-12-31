@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { CircuitBreaker, nextRetryDelaySeconds } from './notifier.js';
+import { processCheckJob } from './processor.js';
 import { buildPublicAuditSummary } from './publicAudit.js';
+import { sanitizeErrorCode } from './queue.js';
 import { enqueueDueScheduledChecks } from './scheduler.js';
 
 describe('worker resilience helpers', () => {
@@ -93,5 +95,89 @@ describe('worker resilience helpers', () => {
     expect(summary.networkFailuresCount).toBe(1);
     expect(summary.desktopLoadMs).toBe(1250);
     expect(summary.mobileLoadMs).toBe(3500);
+  });
+
+  it('recovers automatically when ephemeral baseline file returns ENOENT', async () => {
+    const queries: string[] = [];
+    const pool = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql);
+        if (sql.includes('FROM app.monitored_pages')) {
+          return {
+            rows: [
+              {
+                id: 'page-1',
+                workspace_id: 'ws-1',
+                url: 'https://example.com/',
+                mask_selectors: [],
+                critical_selectors: [],
+                threshold_pct: '0.50',
+                created_by: 'user-1',
+              },
+            ],
+          };
+        }
+        if (sql.includes('FROM app.baselines')) {
+          return {
+            rows: [
+              {
+                viewport: 'desktop',
+                artifact_key: 'ws-1/baselines/page-1/gone.png',
+                dom_hash: 'old-hash',
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      }),
+    } as unknown as Pool;
+
+    const artifacts = {
+      getObject: vi.fn(async () => {
+        throw Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
+      }),
+      putObject: vi.fn(async () => {}),
+      deleteObject: vi.fn(async () => {}),
+    };
+
+    const runner = {
+      capturePage: vi.fn(async () => [
+        {
+          viewport: 'desktop' as const,
+          width: 1440,
+          height: 900,
+          loadTimeMs: 320,
+          pngBuffer: Buffer.from('png'),
+          domHash: 'new-hash',
+          newConsoleErrors: [],
+          criticalNetworkFailures: [],
+          missingCriticalSelectors: [],
+          layoutIssues: [],
+        },
+      ]),
+    };
+
+    await processCheckJob(
+      {
+        id: '1',
+        workspace_id: 'ws-1',
+        kind: 'check_run',
+        payload: { runId: 'run-1', pageId: 'page-1' },
+        attempts: 1,
+      },
+      {
+        pool,
+        runner: runner as never,
+        artifacts,
+        vision: { analyze: vi.fn() } as never,
+        circuitBreaker: new CircuitBreaker(),
+      },
+    );
+
+    expect(artifacts.putObject).toHaveBeenCalledTimes(1);
+    expect(queries.some((q) => q.includes("status = 'baseline_created'"))).toBe(true);
+    expect(sanitizeErrorCode(Object.assign(new Error('missing file'), { code: 'ENOENT' }))).toBe(
+      'artifact_missing',
+    );
   });
 });

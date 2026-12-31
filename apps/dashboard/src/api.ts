@@ -178,6 +178,8 @@ export function humanizeRunFailureCode(code: string | null | undefined): string 
     case 'r2_put_failed':
     case 'r2_get_failed':
       return 'Screenshot storage could not be accessed. Please retry.';
+    case 'artifact_missing':
+      return 'Baseline screenshot was missing on ephemeral storage. Run Check again to capture a fresh baseline.';
     default:
       return code ? `Scan interrupted (${code.replaceAll('_', ' ')}). Try running the check again.` : 'Scan could not complete. Try running the check again.';
   }

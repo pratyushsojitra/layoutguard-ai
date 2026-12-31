@@ -1268,7 +1268,12 @@ export function App() {
           <span>LayoutGuard AI</span>
         </div>
 
-        <select value={activeWs} onChange={(e) => setActiveWs(e.target.value)} aria-label="Workspace selector">
+        <select
+          value={activeWs}
+          onChange={(e) => setActiveWs(e.target.value)}
+          aria-label="Workspace selector"
+          style={{ width: '100%', fontSize: 13 }}
+        >
           <option value="">Select workspace…</option>
           {workspaces.map((w) => (
             <option key={w.id} value={w.id}>
@@ -1759,21 +1764,25 @@ export function App() {
                           }}
                         >
                           <input
+                            style={{ flex: '1 1 200px', minWidth: 185 }}
                             placeholder="Header name (e.g. Authorization)"
                             value={stagingHeaderKey}
                             onChange={(e) => setStagingHeaderKey(e.target.value)}
                           />
                           <input
+                            style={{ flex: '1 1 200px', minWidth: 185 }}
                             placeholder="Header value (e.g. Bearer ...)"
                             value={stagingHeaderVal}
                             onChange={(e) => setStagingHeaderVal(e.target.value)}
                           />
                           <input
+                            style={{ flex: '1 1 180px', minWidth: 170 }}
                             placeholder="Cookie name (optional)"
                             value={stagingCookieName}
                             onChange={(e) => setStagingCookieName(e.target.value)}
                           />
                           <input
+                            style={{ flex: '1 1 180px', minWidth: 170 }}
                             placeholder="Cookie value (optional)"
                             value={stagingCookieVal}
                             onChange={(e) => setStagingCookieVal(e.target.value)}

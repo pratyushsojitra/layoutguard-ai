@@ -59,7 +59,7 @@ export function LandingPage({
   const [auditResult, setAuditResult] = useState<PublicAuditResult | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [auditSubmitting, setAuditSubmitting] = useState(false);
-  const [sliderPct, setSliderPct] = useState(52);
+  const [sliderPct, setSliderPct] = useState(50);
 
   useEffect(() => {
     if (!auditToken) return;
@@ -350,7 +350,10 @@ export function LandingPage({
               <div className="demo-stage">
                 <div className="split-box">
                   <div className="split-scanline" aria-hidden="true" />
-                  <div className="split-layer split-before">
+                  <div className="split-divider" style={{ left: `${sliderPct}%` }} aria-hidden="true">
+                    <span className="split-handle">↔</span>
+                  </div>
+                  <div className="split-layer split-before" style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}>
                     <div className="mock-nav">
                       <span>Acme Storefront</span>
                       <span style={{ color: 'var(--ok)' }}>Baseline ✓</span>

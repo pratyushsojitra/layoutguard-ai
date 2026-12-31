@@ -62,6 +62,7 @@ describe('humanizeApiError & humanizeRunFailureCode', () => {
     expect(humanizeRunFailureCode('browser_timeout')).toMatch(/too long to load/i);
     expect(humanizeRunFailureCode('network_unreachable')).toMatch(/DNS or connection refused/i);
     expect(humanizeRunFailureCode('target_blocked')).toMatch(/SSRF security policy/i);
+    expect(humanizeRunFailureCode('artifact_missing')).toMatch(/ephemeral storage/i);
     expect(humanizeRunFailureCode('custom_reason')).toBe(
       'Scan interrupted (custom reason). Try running the check again.',
     );
