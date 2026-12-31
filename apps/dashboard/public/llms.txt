@@ -1,0 +1,20 @@
+# LayoutGuard AI (Layout Guard AI)
+
+> Low-noise AI visual regression testing and continuous Desktop + Mobile website layout monitoring for web agencies and SaaS engineering teams.
+
+- **Official Web App:** https://layoutguard-ai.vercel.app/
+- **Source Repository:** https://github.com/pratyushsojitra/layoutguard-ai
+- **Free Instant Audit:** https://layoutguard-ai.vercel.app/ (run a live 1440x900 Desktop + 390x844 Mobile visual & console check without sign-up)
+
+## Core Capabilities
+- **Two-Stage Low-Noise Pipeline:** Stage 1 evaluates pixel diff, structural DOM hash, broken images, clipped CTAs, horizontal overflow, console errors, and 5xx network failures at $0 AI cost. Stage 2 invokes schema-validated Vision AI only when visual or structural diffs exceed thresholds.
+- **Responsive Coverage:** Every monitored URL is inspected in isolated Chromium viewports at Desktop (1440x900) and Mobile (390x844).
+- **Security & Multi-Tenancy:** Protected by SSRF-isolated DNS-pinning proxy checks, PostgreSQL Row-Level Security (RLS), and encrypted alert/staging credentials.
+- **Integrations:** Email alerts, Slack webhooks, CI/CD & deploy webhook triggers (GitHub Actions, WordPress, Webflow, Vercel), and shareable client QA reports.
+
+## Public Pages
+- [Home & Free Visual Audit](https://layoutguard-ai.vercel.app/)
+- [Terms of Service](https://layoutguard-ai.vercel.app/terms)
+- [Privacy Policy](https://layoutguard-ai.vercel.app/privacy)
+- [Refund Policy](https://layoutguard-ai.vercel.app/refund-policy)
+- [Contact](https://layoutguard-ai.vercel.app/contact)

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="LayoutGuard AI logo">
+  <defs>
+    <linearGradient id="lgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#0ea5e9" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#lgGrad)" />
+  <rect x="11" y="13" width="42" height="38" rx="6" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.92" />
+  <line x1="11" y1="24" x2="53" y2="24" stroke="#ffffff" stroke-width="2.5" opacity="0.85" />
+  <text x="32" y="42" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="800" fill="#ffffff">LG</text>
+</svg>

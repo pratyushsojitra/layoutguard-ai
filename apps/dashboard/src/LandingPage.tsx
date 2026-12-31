@@ -111,7 +111,7 @@ export function LandingPage({
     <div>
       <header className="navbar">
         <div className="navbar-inner">
-          <a href="#" className="brand">
+          <a href="/" className="brand">
             <span className="brand-mark">LG</span>
             <span>LayoutGuard AI</span>
           </a>
@@ -150,8 +150,8 @@ export function LandingPage({
               </h1>
               <p className="hero-sub">
                 Uptime checks return <strong>200 OK</strong> even when CSS breaks, mobile menus overlap, or checkout
-                buttons vanish. LayoutGuard AI runs isolated Desktop &amp; Mobile Playwright checks and filters dynamic
-                noise with semantic Vision AI.
+                buttons vanish. <strong>LayoutGuard AI</strong> (Layout Guard AI) runs isolated Desktop &amp; Mobile
+                Playwright checks and filters dynamic noise with semantic Vision AI.
               </p>
 
               <form className="audit-bar" onSubmit={(e) => void handlePublicAudit(e)}>

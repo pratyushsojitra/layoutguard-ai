@@ -3,42 +3,126 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LayoutGuard AI — Automated AI Visual Regression Testing &amp; Website Layout Monitoring</title>
+    <title>LayoutGuard AI (Layout Guard AI) — Automated Visual Regression Testing &amp; Layout Monitoring</title>
     <meta
       name="description"
-      content="Low-noise, evidence-backed AI visual regression testing and automated website layout monitoring for web agencies and SaaS teams. Catch broken CSS, mobile UI bugs, and console errors before clients do."
+      content="LayoutGuard AI (Layout Guard AI) catches broken CSS layouts, overlapping mobile menus, missing CTAs, and JS console errors on Desktop and Mobile with low-noise Vision AI and shareable client QA reports."
     />
     <meta
       name="keywords"
-      content="AI visual regression testing, website layout monitoring, automated visual QA, WordPress update visual testing, Webflow visual regression, Playwright visual diff tool, agency client QA report"
+      content="LayoutGuard AI, Layout Guard AI, AI visual regression testing, website layout monitoring, automated visual QA, Playwright visual diff tool, CSS regression checker, WordPress update visual testing, Webflow visual QA, agency client QA report"
     />
-    <meta name="robots" content="index, follow" />
+    <meta name="author" content="LayoutGuard AI" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="theme-color" content="#4f46e5" />
+    <link rel="canonical" href="https://layoutguard-ai.vercel.app/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="LayoutGuard AI — Automated AI Visual QA for Agencies &amp; SaaS" />
+    <meta property="og:site_name" content="LayoutGuard AI" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://layoutguard-ai.vercel.app/" />
+    <meta property="og:title" content="LayoutGuard AI (Layout Guard AI) — Catch Broken Layouts Before Clients Do" />
     <meta
       property="og:description"
-      content="Catch broken layouts, missing CTAs, and JS errors on Desktop &amp; Mobile without pixel-diff false positives. Shareable client QA reports included."
+      content="Automated Desktop (1440x900) and Mobile (390x844) visual regression monitoring, deterministic pixel/DOM gates, schema-validated Vision AI, and shareable client QA reports."
     />
+    <meta property="og:image" content="https://layoutguard-ai.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="LayoutGuard AI — Automated Visual QA and Layout Monitoring Dashboard" />
+
+    <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="LayoutGuard AI — AI Visual Regression Testing &amp; Layout Monitoring" />
+    <meta
+      name="twitter:description"
+      content="Catch broken layouts, clipped CTAs, and console errors across Desktop &amp; Mobile without pixel-diff false positives."
+    />
+    <meta name="twitter:image" content="https://layoutguard-ai.vercel.app/og-image.png" />
+
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "LayoutGuard AI",
-        "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "Web",
-        "description": "Automated AI visual regression testing and website layout monitoring for agencies and SaaS teams.",
-        "offers": {
-          "@type": "AggregateOffer",
-          "lowPrice": "29",
-          "highPrice": "129",
-          "priceCurrency": "USD"
-        }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://layoutguard-ai.vercel.app/#website",
+            "url": "https://layoutguard-ai.vercel.app/",
+            "name": "LayoutGuard AI",
+            "alternateName": ["Layout Guard AI", "LayoutGuard"],
+            "description": "Automated AI visual regression testing and continuous website layout monitoring for web agencies and SaaS teams."
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://layoutguard-ai.vercel.app/#organization",
+            "name": "LayoutGuard AI",
+            "alternateName": "Layout Guard AI",
+            "url": "https://layoutguard-ai.vercel.app/",
+            "logo": "https://layoutguard-ai.vercel.app/favicon.svg",
+            "sameAs": ["https://github.com/pratyushsojitra/layoutguard-ai"]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://layoutguard-ai.vercel.app/#software",
+            "name": "LayoutGuard AI",
+            "alternateName": "Layout Guard AI",
+            "url": "https://layoutguard-ai.vercel.app/",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Web",
+            "screenshot": "https://layoutguard-ai.vercel.app/og-image.png",
+            "description": "Low-noise AI visual regression testing and website layout monitoring platform running Playwright Desktop & Mobile checks with deterministic DOM/network gates and Vision AI noise filtering.",
+            "featureList": [
+              "Desktop 1440x900 and Mobile 390x844 visual regression capture",
+              "Stage-1 deterministic pixel diff, DOM hash, console error, and 5xx check",
+              "Stage-2 Vision AI dynamic noise filtering",
+              "Clipped CTA, horizontal overflow, and broken image detection",
+              "Shareable read-only agency QA reports"
+            ],
+            "offers": {
+              "@type": "AggregateOffer",
+              "lowPrice": "0",
+              "highPrice": "129",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://layoutguard-ai.vercel.app/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How is LayoutGuard AI different from UptimeRobot?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Uptime monitors only verify HTTP 200. LayoutGuard AI renders your page in Chromium across Desktop and Mobile to catch CSS breakage, overlapping navbars, clipped CTAs, and JavaScript console errors."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does LayoutGuard AI prevent false alarms?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "You can mask volatile CSS selectors per page, and Stage 2 Vision AI separates dynamic banner noise from real layout breaks while never suppressing critical console or 5xx asset failures."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is my workspace data isolated?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Every tenant query runs under PostgreSQL Row-Level Security (RLS) and browser checks execute in ephemeral, SSRF-isolated contexts."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--app-html--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -307,6 +307,31 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const baseTitle =
+      'LayoutGuard AI (Layout Guard AI) — Automated Visual Regression Testing & Website Layout Monitoring';
+    if (legalPath) {
+      const labels: Record<LegalRoutePath, string> = {
+        '/terms': 'Terms of Service — LayoutGuard AI',
+        '/privacy': 'Privacy Policy — LayoutGuard AI',
+        '/refund-policy': 'Refund & Cancellation Policy — LayoutGuard AI',
+        '/contact': 'Contact & Support — LayoutGuard AI',
+      };
+      document.title = labels[legalPath];
+    } else if (user) {
+      document.title = 'Dashboard — LayoutGuard AI';
+    } else {
+      document.title = baseTitle;
+    }
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      const canonicalHref = legalPath
+        ? `https://layoutguard-ai.vercel.app${legalPath}`
+        : 'https://layoutguard-ai.vercel.app/';
+      canonical.setAttribute('href', canonicalHref);
+    }
+  }, [legalPath, user]);
+
+  useEffect(() => {
     const handlePop = () => {
       const p = window.location.pathname;
       setLegalPath(isLegalRoute(p) ? p : null);
