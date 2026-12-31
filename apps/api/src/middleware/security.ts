@@ -65,10 +65,16 @@ export function validateBody<T>(schema: ZodSchema<T>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
+      const formatted = parsed.error.issues
+        .map((issue) => {
+          const field = issue.path.join('.');
+          return field ? `${field}: ${issue.message}` : issue.message;
+        })
+        .join('; ');
       res.status(400).json({
         error: {
           code: 'validation_error',
-          message: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+          message: formatted,
           requestId: req.id ?? 'unknown',
         },
       });

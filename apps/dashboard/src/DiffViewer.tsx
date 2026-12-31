@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import type { ApiClient, CheckRunItem, VisualDiffItem } from './api.js';
+import { humanizeRunFailureCode, type ApiClient, type CheckRunItem, type VisualDiffItem } from './api.js';
+import { ButtonLoader, ScanRadarLoader } from './Loaders.js';
 
 interface DiffViewerProps {
   api: ApiClient;
@@ -7,6 +8,7 @@ interface DiffViewerProps {
   runId: string;
   runStatus?: string | undefined;
   failureCode?: string | null | undefined;
+  loading?: boolean | undefined;
   diffs: VisualDiffItem[];
   diagnostics?: CheckRunItem['diagnostics'] | undefined;
   onAddMaskSelector?: ((selector: string) => Promise<void>) | undefined;
@@ -18,6 +20,7 @@ export function DiffViewer({
   runId,
   runStatus,
   failureCode,
+  loading = false,
   diffs,
   diagnostics,
   onAddMaskSelector,
@@ -26,28 +29,57 @@ export function DiffViewer({
   const [mode, setMode] = useState<'side' | 'slider' | 'diff'>('side');
   const [sliderPct, setSliderPct] = useState(50);
   const [maskInput, setMaskInput] = useState('');
+  const [maskBusy, setMaskBusy] = useState(false);
   const [maskSaved, setMaskSaved] = useState<string | null>(null);
 
   async function handleMaskSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = maskInput.trim();
     if (!trimmed || !onAddMaskSelector) return;
-    await onAddMaskSelector(trimmed);
-    setMaskSaved(trimmed);
-    setMaskInput('');
+    setMaskBusy(true);
+    try {
+      await onAddMaskSelector(trimmed);
+      setMaskSaved(trimmed);
+      setMaskInput('');
+    } finally {
+      setMaskBusy(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div style={{ marginTop: 18 }}>
+        <ScanRadarLoader
+          title="Loading visual comparison artifacts…"
+          subtitle="Fetching baseline, current capture, and pixel difference mask."
+          badgeText="DIFF"
+        />
+      </div>
+    );
   }
 
   const hasDesktop = diffs.some((d) => d.viewport === 'desktop');
   const hasMobile = diffs.some((d) => d.viewport === 'mobile');
   const active = diffs.find((d) => d.viewport === viewport) ?? diffs[0];
   if (!active) {
+    if (runStatus === 'queued' || runStatus === 'running') {
+      return (
+        <div style={{ marginTop: 18 }}>
+          <ScanRadarLoader
+            title="Scan in progress…"
+            subtitle="Playwright is capturing Desktop & Mobile screenshots. This card updates automatically."
+            badgeText={runStatus.toUpperCase()}
+          />
+        </div>
+      );
+    }
     return (
       <div className="card" style={{ marginTop: 16 }}>
-        <p style={{ color: runStatus === 'failed' ? 'var(--danger)' : 'var(--muted)', margin: 0 }}>
+        <div className={runStatus === 'failed' ? 'lg-alert danger' : ''} style={{ margin: 0 }}>
           {runStatus === 'failed'
-            ? `Scan failed (${failureCode ?? 'internal_error'}) before diff capture. Check target URL availability and click Run Check to retry.`
-            : 'No diff artifacts captured for this run (initial baseline run or still queued).'}
-        </p>
+            ? humanizeRunFailureCode(failureCode)
+            : 'No diff screenshots were created for this run (initial baseline capture saved).'}
+        </div>
       </div>
     );
   }
@@ -251,8 +283,10 @@ export function DiffViewer({
               onChange={(e) => setMaskInput(e.target.value)}
               style={{ flex: 1, minWidth: 220 }}
             />
-            <button type="submit" className="secondary sm">
-              + Mask Noise Selector
+            <button type="submit" className="secondary sm" disabled={maskBusy}>
+              <ButtonLoader loading={maskBusy} loadingLabel="Saving…">
+                + Mask Noise Selector
+              </ButtonLoader>
             </button>
             {maskSaved && (
               <span style={{ fontSize: 12, color: 'var(--ok)' }}>Masked {maskSaved} for future runs</span>

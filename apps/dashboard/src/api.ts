@@ -135,6 +135,84 @@ export interface ChannelItem {
   created_at: string;
 }
 
+const ERROR_CODE_MAP: Record<string, string> = {
+  unauthorized: 'Your session has expired. Please sign in again.',
+  invalid_credentials: 'Email or password is incorrect, or your email is not verified yet.',
+  origin_mismatch: 'Security verification check failed. Refresh the page and try again.',
+  csrf_invalid: 'Your security token expired. Please refresh the page and try again.',
+  invalid_token: 'This verification or reset link is invalid or has expired. Request a new link.',
+  rate_limited: 'Too many requests in a short time. Please wait a moment and try again.',
+  invalid_target_url:
+    'Please enter a valid public website URL starting with https:// (private or local network addresses are blocked).',
+  invalid_slack_host: 'Slack webhooks must use an official https://hooks.slack.com URL.',
+  plan_limit_reached: 'You have reached the page limit on your current plan.',
+  plan_quota_exceeded: 'Daily or monthly scan quota reached for your current plan.',
+  dodo_not_configured: 'USD checkout is not enabled in this demo workspace yet.',
+  razorpay_not_configured: 'INR checkout is not enabled in this demo workspace yet.',
+  billing_unconfigured: 'Billing is not enabled in this demo workspace yet.',
+  slug_taken: 'That workspace URL slug is already in use. Please choose another one.',
+  conflict: 'A matching record already exists.',
+  not_found: 'The requested item could not be found or was already removed.',
+  sitemap_fetch_failed: 'Could not download the sitemap XML from that URL.',
+  internal_error: 'Something went wrong on the server. Please try again in a few seconds.',
+};
+
+export function humanizeRunFailureCode(code: string | null | undefined): string {
+  switch (code) {
+    case 'target_blocked':
+      return 'Blocked by SSRF security policy (private IP or restricted host).';
+    case 'invalid_url':
+      return 'Target URL format is invalid.';
+    case 'browser_timeout':
+      return 'Target page took too long to load (exceeded 30s timeout).';
+    case 'browser_crashed':
+      return 'Headless Chromium crashed while rendering this page. Retry the check.';
+    case 'network_timeout':
+      return 'Network request to target website timed out.';
+    case 'network_unreachable':
+      return 'Could not connect to the target domain (DNS or connection refused).';
+    case 'missing_baseline_approver':
+      return 'Workspace owner is required to approve the first baseline.';
+    case 'page_not_found':
+      return 'Monitored page was deleted before the worker ran.';
+    case 'r2_put_failed':
+    case 'r2_get_failed':
+      return 'Screenshot storage could not be accessed. Please retry.';
+    default:
+      return code ? `Scan interrupted (${code.replaceAll('_', ' ')}). Try running the check again.` : 'Scan could not complete. Try running the check again.';
+  }
+}
+
+export function humanizeApiError(status: number, code?: string, serverMessage?: string): string {
+  if (code && ERROR_CODE_MAP[code]) {
+    if (code === 'plan_limit_reached' || code === 'plan_quota_exceeded') {
+      return serverMessage ?? ERROR_CODE_MAP[code]!;
+    }
+    return ERROR_CODE_MAP[code]!;
+  }
+  if (code === 'validation_error' && serverMessage) {
+    return serverMessage
+      .replace(/^email:\s*/i, 'Email: ')
+      .replace(/^password:\s*/i, 'Password: ')
+      .replace(/^newPassword:\s*/i, 'New password: ')
+      .replace(/^url:\s*/i, 'Website URL: ')
+      .replace(/^siteOrigin:\s*/i, 'Site URL: ')
+      .replace(/String must contain at least (\d+) character\(s\)/gi, 'must be at least $1 characters long')
+      .replace(/Invalid url/gi, 'must be a valid URL starting with https://')
+      .replace(/Invalid email/gi, 'must be a valid email address');
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return 'The backend server is waking up or temporarily busy (~15s on free tier). Please retry in a moment.';
+  }
+  if (status === 429) {
+    return serverMessage || 'Too many attempts. Please wait a minute and try again.';
+  }
+  if (status >= 500) {
+    return 'Server error occurred while processing your request. Please retry shortly.';
+  }
+  return serverMessage || `Unexpected request error (HTTP ${status}).`;
+}
+
 export class ApiClient {
   private csrfToken: string | null = null;
 
@@ -170,15 +248,30 @@ export class ApiClient {
       headers.set('X-CSRF-Token', this.csrfToken);
     }
 
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers,
-      credentials: 'include',
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        credentials: 'include',
+      });
+    } catch {
+      throw new Error(
+        'Cannot reach the LayoutGuard server right now. Check your connection or wait ~15s if the backend is waking up.',
+      );
+    }
 
-    const json = (await res.json()) as { data?: T } & Partial<ApiErrorShape>;
+    const contentType = res.headers.get('content-type') ?? '';
+    let json: ({ data?: T } & Partial<ApiErrorShape>) | null = null;
+    if (contentType.includes('application/json')) {
+      json = (await res.json().catch(() => null)) as ({ data?: T } & Partial<ApiErrorShape>) | null;
+    }
+
     if (!res.ok) {
-      throw new Error(json.error?.message ?? `Request failed (${res.status})`);
+      throw new Error(humanizeApiError(res.status, json?.error?.code, json?.error?.message));
+    }
+    if (!json || !('data' in json)) {
+      throw new Error('Received an unexpected empty response from the server.');
     }
     return json.data as T;
   }

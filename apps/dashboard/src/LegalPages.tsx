@@ -13,13 +13,15 @@ interface LegalPageProps {
   path: LegalRoutePath;
   onNavigate: (path: LegalRoutePath) => void;
   onBackHome: () => void;
+  theme?: 'dark' | 'light' | undefined;
+  onToggleTheme?: (() => void) | undefined;
 }
 
 const SUPPORT_EMAIL = 'support@layoutguard.ai';
 
-export function LegalPage({ path, onNavigate, onBackHome }: LegalPageProps) {
+export function LegalPage({ path, onNavigate, onBackHome, theme = 'dark', onToggleTheme }: LegalPageProps) {
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-subtle)' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
       <header className="navbar">
         <div className="navbar-inner">
           <a
@@ -70,6 +72,16 @@ export function LegalPage({ path, onNavigate, onBackHome }: LegalPageProps) {
             >
               Contact
             </a>
+            {onToggleTheme && (
+              <button
+                type="button"
+                className="lg-theme-toggle"
+                onClick={onToggleTheme}
+                aria-label="Toggle color theme"
+              >
+                {theme === 'dark' ? '☀️ White' : '🌙 Dark'}
+              </button>
+            )}
             <button type="button" className="secondary sm" onClick={onBackHome}>
               ← Back to Home
             </button>

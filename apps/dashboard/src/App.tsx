@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ApiClient,
+  humanizeRunFailureCode,
   type BillingSummary,
   type ChannelItem,
   type CheckRunItem,
@@ -14,6 +15,7 @@ import {
 import { DiffViewer } from './DiffViewer.js';
 import { LandingPage } from './LandingPage.js';
 import { isLegalRoute, LegalPage, type LegalRoutePath } from './LegalPages.js';
+import { ButtonLoader, DashboardSkeleton, ScanRadarLoader, TopProgressBar } from './Loaders.js';
 
 const API_ORIGIN =
   import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.PROD ? '' : 'http://localhost:3001');
@@ -93,6 +95,13 @@ export function App() {
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [serverWaking, setServerWaking] = useState(false);
+  const [wsLoading, setWsLoading] = useState(false);
+  const [loadingDiff, setLoadingDiff] = useState(false);
+  const [actionKey, setActionKey] = useState<string | null>(null);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    if (typeof window === 'undefined') return 'dark';
+    return window.localStorage.getItem('lg_theme') === 'light' ? 'light' : 'dark';
+  });
 
   // Auth form
   const [email, setEmail] = useState('');
@@ -161,6 +170,24 @@ export function App() {
   const [editPageCron, setEditPageCron] = useState('');
   const [editPageWaitSel, setEditPageWaitSel] = useState('');
   const [editPageWaitMs, setEditPageWaitMs] = useState('');
+  const [stagingAuthPid, setStagingAuthPid] = useState<string | null>(null);
+  const [stagingHeaderKey, setStagingHeaderKey] = useState('');
+  const [stagingHeaderVal, setStagingHeaderVal] = useState('');
+  const [stagingCookieName, setStagingCookieName] = useState('');
+  const [stagingCookieVal, setStagingCookieVal] = useState('');
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('lg_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   const loadMe = useCallback(async () => {
     try {
@@ -180,55 +207,55 @@ export function App() {
     }
   }, []);
 
-  const loadWorkspaceData = useCallback(
-    async (wid: string) => {
-      if (!wid) return;
-      try {
-        const [p, pg, r, inc, ch, hk, mem, logs, bill, hist] = await Promise.all([
-          api.request<ProjectItem[]>(`/v1/workspaces/${wid}/projects`),
-          api.request<PageItem[]>(`/v1/workspaces/${wid}/pages`),
-          api.request<CheckRunItem[]>(`/v1/workspaces/${wid}/check-runs`),
-          api.request<IncidentItem[]>(`/v1/workspaces/${wid}/incidents`),
-          api.request<ChannelItem[]>(`/v1/workspaces/${wid}/channels`).catch(() => []),
-          api.request<WebhookItem[]>(`/v1/workspaces/${wid}/webhooks`).catch(() => []),
-          api.request<Array<{ user_id: string; role: string; created_at: string }>>(`/v1/workspaces/${wid}/members`).catch(() => []),
-          api.request<Array<{ id: string; action: string; resource_type: string; created_at: string }>>(`/v1/workspaces/${wid}/audit-logs`).catch(() => []),
-          api.request<BillingSummary>(`/v1/workspaces/${wid}/billing`).catch(() => null),
-          api
-            .request<{
-              invoices: Array<{
-                id: string;
-                invoice_number: string;
-                plan: string;
-                total_paise: number;
-                currency: string;
-                issued_at: string;
-              }>;
-            }>(`/v1/workspaces/${wid}/billing/history`)
-            .catch(() => ({ invoices: [] })),
-        ]);
-        setProjects(p);
-        setPages(pg);
-        setRuns(r);
-        setIncidents(inc);
-        setChannels(ch);
-        setWebhooks(hk);
-        setMembers(mem);
-        setAuditLogs(logs);
-        setBilling(bill);
-        setBillingGstin(bill?.gstin ?? '');
-        setBillingState(bill?.billingState ?? '');
-        setBillingInvoices(hist.invoices);
-        if (p[0]) {
-          if (!targetPid) setTargetPid(p[0].id);
-          if (!hookPid) setHookPid(p[0].id);
-        }
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Failed to load workspace');
+  const loadWorkspaceData = useCallback(async (wid: string) => {
+    if (!wid) return;
+    setWsLoading(true);
+    try {
+      const [p, pg, r, inc, ch, hk, mem, logs, bill, hist] = await Promise.all([
+        api.request<ProjectItem[]>(`/v1/workspaces/${wid}/projects`),
+        api.request<PageItem[]>(`/v1/workspaces/${wid}/pages`),
+        api.request<CheckRunItem[]>(`/v1/workspaces/${wid}/check-runs`),
+        api.request<IncidentItem[]>(`/v1/workspaces/${wid}/incidents`),
+        api.request<ChannelItem[]>(`/v1/workspaces/${wid}/channels`).catch(() => []),
+        api.request<WebhookItem[]>(`/v1/workspaces/${wid}/webhooks`).catch(() => []),
+        api.request<Array<{ user_id: string; role: string; created_at: string }>>(`/v1/workspaces/${wid}/members`).catch(() => []),
+        api.request<Array<{ id: string; action: string; resource_type: string; created_at: string }>>(`/v1/workspaces/${wid}/audit-logs`).catch(() => []),
+        api.request<BillingSummary>(`/v1/workspaces/${wid}/billing`).catch(() => null),
+        api
+          .request<{
+            invoices: Array<{
+              id: string;
+              invoice_number: string;
+              plan: string;
+              total_paise: number;
+              currency: string;
+              issued_at: string;
+            }>;
+          }>(`/v1/workspaces/${wid}/billing/history`)
+          .catch(() => ({ invoices: [] })),
+      ]);
+      setProjects(p);
+      setPages(pg);
+      setRuns(r);
+      setIncidents(inc);
+      setChannels(ch);
+      setWebhooks(hk);
+      setMembers(mem);
+      setAuditLogs(logs);
+      setBilling(bill);
+      setBillingGstin(bill?.gstin ?? '');
+      setBillingState(bill?.billingState ?? '');
+      setBillingInvoices(hist.invoices);
+      if (p[0]) {
+        setTargetPid((prev) => prev || p[0]!.id);
+        setHookPid((prev) => prev || p[0]!.id);
       }
-    },
-    [targetPid, hookPid],
-  );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load workspace data.');
+    } finally {
+      setWsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -366,10 +393,20 @@ export function App() {
         clearInterval(timer);
         return;
       }
-      void loadWorkspaceData(activeWs);
+      void Promise.all([
+        api.request<CheckRunItem[]>(`/v1/workspaces/${activeWs}/check-runs`),
+        api.request<IncidentItem[]>(`/v1/workspaces/${activeWs}/incidents`),
+        api.request<PageItem[]>(`/v1/workspaces/${activeWs}/pages`),
+      ])
+        .then(([r, inc, pg]) => {
+          setRuns(r);
+          setIncidents(inc);
+          setPages(pg);
+        })
+        .catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [activeWs, runs, loadWorkspaceData]);
+  }, [activeWs, runs]);
 
   function selectTab(nextTab: TabKey) {
     setError(null);
@@ -733,13 +770,16 @@ export function App() {
   async function openRunDiff(runId: string) {
     if (!activeWs) return;
     setError(null);
+    setLoadingDiff(true);
+    setSelectedRunId(runId);
+    setTab('runs');
     try {
-      setSelectedRunId(runId);
       const d = await api.request<VisualDiffItem[]>(`/v1/workspaces/${activeWs}/check-runs/${runId}/diffs`);
       setDiffs(d);
-      setTab('runs');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load diff');
+      setError(err instanceof Error ? err.message : 'Unable to load visual diff artifacts.');
+    } finally {
+      setLoadingDiff(false);
     }
   }
 
@@ -748,8 +788,9 @@ export function App() {
     action: 'ack' | 'mark-fixed' | 'approve-baseline',
   ) {
     if (!activeWs) return;
+    const key = `inc:${incident.id}:${action}`;
     setError(null);
-    setBusy(true);
+    setActionKey(key);
     try {
       const body =
         action === 'approve-baseline'
@@ -759,18 +800,26 @@ export function App() {
         method: 'POST',
         ...(body ? { body } : {}),
       });
-      setInfo(`Incident updated (${action}).`);
+      setInfo(
+        action === 'approve-baseline'
+          ? 'Approved as new baseline!'
+          : action === 'mark-fixed'
+            ? 'Incident marked as resolved.'
+            : 'Incident acknowledged.',
+      );
       await loadWorkspaceData(activeWs);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Action failed');
+      setError(err instanceof Error ? err.message : 'Unable to update incident.');
     } finally {
-      setBusy(false);
+      setActionKey(null);
     }
   }
 
   async function handleCreateReport(projectId: string) {
     if (!activeWs) return;
+    const key = `report:${projectId}`;
     setError(null);
+    setActionKey(key);
     try {
       const res = await api.request<{ shareToken: string }>(`/v1/workspaces/${activeWs}/reports`, {
         method: 'POST',
@@ -778,9 +827,12 @@ export function App() {
       });
       const publicBase = API_ORIGIN || window.location.origin;
       setReportLink(`${publicBase}/r/${res.shareToken}`);
+      setInfo('Shareable client QA report link created.');
       setTab('reports');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to generate report');
+      setError(err instanceof Error ? err.message : 'Unable to generate client QA report.');
+    } finally {
+      setActionKey(null);
     }
   }
 
@@ -863,6 +915,8 @@ export function App() {
         path={legalPath}
         onNavigate={navigateLegal}
         onBackHome={backFromLegal}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -870,29 +924,47 @@ export function App() {
   if (!user) {
     if (!showAuth) {
       return (
-        <LandingPage
-          api={api}
-          onOpenAuth={(mode) => {
-            setError(null);
-            setInfo(null);
-            setAuthMode(mode);
-            setShowAuth(true);
-          }}
-          onOpenLegal={navigateLegal}
-          onDemoLogin={DEMO_EMAIL && DEMO_PASSWORD ? () => void handleDemoLogin() : undefined}
-          demoBusy={demoBusy}
-          demoError={error}
-          serverWaking={serverWaking}
-        />
+        <>
+          <TopProgressBar active={demoBusy || serverWaking} />
+          <LandingPage
+            api={api}
+            onOpenAuth={(mode) => {
+              setError(null);
+              setInfo(null);
+              setAuthMode(mode);
+              setShowAuth(true);
+            }}
+            onOpenLegal={navigateLegal}
+            onDemoLogin={DEMO_EMAIL && DEMO_PASSWORD ? () => void handleDemoLogin() : undefined}
+            demoBusy={demoBusy}
+            demoError={error}
+            serverWaking={serverWaking}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        </>
       );
     }
 
     return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg-subtle)', padding: '48px 16px' }}>
-        <div className="card" style={{ maxWidth: 420, margin: '0 auto' }}>
-          <button type="button" className="secondary sm" style={{ marginBottom: 14 }} onClick={() => setShowAuth(false)}>
-            ← Back to Home
-          </button>
+      <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '48px 16px' }}>
+        <TopProgressBar active={busy || demoBusy || serverWaking} />
+        <div className="card" style={{ maxWidth: 440, margin: '0 auto' }}>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+            <button type="button" className="secondary sm" onClick={() => setShowAuth(false)}>
+              ← Back to Home
+            </button>
+            <button type="button" className="lg-theme-toggle" onClick={toggleTheme} aria-label="Toggle color theme">
+              {theme === 'dark' ? '☀️ White' : '🌙 Dark'}
+            </button>
+          </div>
+          {serverWaking && (
+            <ScanRadarLoader
+              title="Connecting to backend server…"
+              subtitle="Free tier wakes from sleep in ~15–30 seconds."
+              badgeText="WARMING UP"
+            />
+          )}
           <div className="brand" style={{ marginBottom: 6 }}>
             <span className="brand-mark">LG</span>
             <span>LayoutGuard AI</span>
@@ -1112,15 +1184,26 @@ export function App() {
                 </>
               )}
               <button type="submit" className="primary" disabled={busy}>
-                {busy
-                  ? 'Please wait…'
-                  : authMode === 'signup'
+                <ButtonLoader
+                  loading={busy}
+                  loadingLabel={
+                    authMode === 'signup'
+                      ? 'Creating account…'
+                      : authMode === 'forgot'
+                        ? 'Sending link…'
+                        : authMode === 'reset'
+                          ? 'Updating password…'
+                          : 'Signing in…'
+                  }
+                >
+                  {authMode === 'signup'
                     ? 'Create Account'
                     : authMode === 'forgot'
                       ? 'Send Reset Link'
                       : authMode === 'reset'
                         ? 'Update Password'
                         : 'Sign In'}
+                </ButtonLoader>
               </button>
             </form>
           )}
@@ -1134,7 +1217,9 @@ export function App() {
                   style={{ width: '100%', fontWeight: 600 }}
                   onClick={() => void handleDemoLogin()}
                 >
-                  {demoBusy ? 'Loading Demo…' : '1-Click Live Demo Sign In'}
+                  <ButtonLoader loading={demoBusy} loadingLabel="Opening Live Demo…">
+                    ⚡ 1-Click Live Demo Sign In
+                  </ButtonLoader>
                 </button>
               )}
               <div style={{ textAlign: 'right' }}>
@@ -1207,6 +1292,14 @@ export function App() {
         </nav>
 
         <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 12.5 }}>
+          <button
+            type="button"
+            className="lg-theme-toggle"
+            style={{ width: '100%', marginBottom: 10 }}
+            onClick={toggleTheme}
+          >
+            {theme === 'dark' ? '☀️ Switch to White Theme' : '🌙 Switch to Dark Theme'}
+          </button>
           <div style={{ fontWeight: 600 }}>{user.displayName}</div>
           <div style={{ color: 'var(--muted)', marginBottom: 8 }}>{user.email}</div>
           <button
@@ -1216,12 +1309,15 @@ export function App() {
             disabled={logoutBusy}
             onClick={() => void handleLogout()}
           >
-            {logoutBusy ? 'Signing out…' : 'Sign out'}
+            <ButtonLoader loading={logoutBusy} loadingLabel="Signing out…">
+              Sign out
+            </ButtonLoader>
           </button>
         </div>
       </aside>
 
       <div className="main-area">
+        <TopProgressBar active={wsLoading || loadingDiff || busy || actionKey !== null} />
         <header className="topbar">
           <div>
             <strong style={{ fontSize: 16 }}>
@@ -1247,7 +1343,7 @@ export function App() {
 
         <main className="content">
           {error && (
-            <div className="card error row" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
+            <div className="lg-alert danger row" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
               <span>{error}</span>
               <button type="button" className="secondary sm" onClick={() => setError(null)}>
                 Dismiss
@@ -1255,7 +1351,7 @@ export function App() {
             </div>
           )}
           {info && (
-            <div className="card row" style={{ justifyContent: 'space-between', marginBottom: 16, color: 'var(--ok)' }}>
+            <div className="lg-alert ok row" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
               <span>{info}</span>
               <button type="button" className="secondary sm" onClick={() => setInfo(null)}>
                 Dismiss
@@ -1263,7 +1359,9 @@ export function App() {
             </div>
           )}
 
-          {workspaces.length === 0 ? (
+          {wsLoading && projects.length === 0 && runs.length === 0 ? (
+            <DashboardSkeleton />
+          ) : workspaces.length === 0 ? (
             <div className="card" style={{ maxWidth: 620 }}>
               <h3 style={{ marginTop: 0 }}>Welcome! Set up your monitoring in 1 step</h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, marginTop: 0 }}>
@@ -1298,7 +1396,12 @@ export function App() {
                 />
                 <div className="row" style={{ justifyContent: 'flex-end' }}>
                   <button type="submit" className="primary" disabled={busy}>
-                    {firstSiteUrl.trim() ? 'Create Workspace & Scan Site' : 'Create Workspace'}
+                    <ButtonLoader
+                      loading={busy}
+                      loadingLabel={firstSiteUrl.trim() ? 'Creating & scanning…' : 'Creating workspace…'}
+                    >
+                      {firstSiteUrl.trim() ? 'Create Workspace & Scan Site' : 'Create Workspace'}
+                    </ButtonLoader>
                   </button>
                 </div>
               </form>
@@ -1370,7 +1473,9 @@ export function App() {
                             </label>
                           </div>
                           <button type="submit" className="primary" disabled={busy || !quickAuthorized}>
-                            {busy ? 'Starting...' : 'Start Monitoring & Scan Now'}
+                            <ButtonLoader loading={busy} loadingLabel="Starting scan…">
+                              Start Monitoring &amp; Scan Now
+                            </ButtonLoader>
                           </button>
                         </div>
                       </form>
@@ -1470,7 +1575,11 @@ export function App() {
                     <form onSubmit={(e) => void handleCreateProject(e)} className="row" style={{ marginBottom: 16 }}>
                       <input placeholder="Client / Project name" value={projName} onChange={(e) => setProjName(e.target.value)} required />
                       <input placeholder="https://client.example" value={projOrigin} onChange={(e) => setProjOrigin(e.target.value)} required />
-                      <button type="submit" className="primary" disabled={busy}>Add Project</button>
+                      <button type="submit" className="primary" disabled={busy}>
+                        <ButtonLoader loading={busy} loadingLabel="Adding…">
+                          Add Project
+                        </ButtonLoader>
+                      </button>
                     </form>
                     <div className="table-wrap">
                       <table>
@@ -1490,57 +1599,109 @@ export function App() {
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `runAll:${p.id}`}
                                   onClick={async () => {
                                     setError(null);
-                                    const res = await api.request<{ queued: number }>(
-                                      `/v1/workspaces/${activeWs}/projects/${p.id}/run-all`,
-                                      { method: 'POST' },
-                                    );
-                                    setInfo(`Queued ${res.queued} checks for ${p.name}.`);
-                                    await loadWorkspaceData(activeWs);
+                                    setActionKey(`runAll:${p.id}`);
+                                    try {
+                                      const res = await api.request<{ queued: number }>(
+                                        `/v1/workspaces/${activeWs}/projects/${p.id}/run-all`,
+                                        { method: 'POST' },
+                                      );
+                                      setInfo(`Queued ${res.queued} checks for ${p.name}.`);
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to queue project checks.');
+                                    } finally {
+                                      setActionKey(null);
+                                    }
                                   }}
                                 >
-                                  Run All Pages
-                                </button>
-                                <button type="button" className="secondary sm" onClick={() => void handleCreateReport(p.id)}>
-                                  Share Report
+                                  <ButtonLoader loading={actionKey === `runAll:${p.id}`} loadingLabel="Queuing…">
+                                    Run All Pages
+                                  </ButtonLoader>
                                 </button>
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `report:${p.id}`}
+                                  onClick={() => void handleCreateReport(p.id)}
+                                >
+                                  <ButtonLoader loading={actionKey === `report:${p.id}`} loadingLabel="Generating…">
+                                    Share Report
+                                  </ButtonLoader>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  onClick={() => {
+                                    setStagingAuthPid(stagingAuthPid === p.id ? null : p.id);
+                                    setStagingHeaderKey('');
+                                    setStagingHeaderVal('');
+                                    setStagingCookieName('');
+                                    setStagingCookieVal('');
+                                  }}
+                                >
+                                  Staging Auth
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary sm"
+                                  disabled={actionKey === `hosts:${p.id}`}
                                   onClick={async () => {
                                     const raw = window.prompt(
                                       'Ignored third-party hosts (comma-separated):',
                                       (p.ignore_hosts ?? []).join(', '),
                                     );
                                     if (raw === null) return;
-                                    const ignoreHosts = raw
-                                      .split(',')
-                                      .map((s) => s.trim())
-                                      .filter(Boolean);
-                                    await api.request(`/v1/workspaces/${activeWs}/projects/${p.id}`, {
-                                      method: 'PATCH',
-                                      body: JSON.stringify({ ignoreHosts }),
-                                    });
-                                    setInfo(`Updated ignore hosts for ${p.name}.`);
-                                    await loadWorkspaceData(activeWs);
+                                    setError(null);
+                                    setActionKey(`hosts:${p.id}`);
+                                    try {
+                                      const ignoreHosts = raw
+                                        .split(',')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean);
+                                      await api.request(`/v1/workspaces/${activeWs}/projects/${p.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ ignoreHosts }),
+                                      });
+                                      setInfo(`Updated ignore hosts for ${p.name}.`);
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to update ignored hosts.');
+                                    } finally {
+                                      setActionKey(null);
+                                    }
                                   }}
                                 >
-                                  Ignore Hosts
+                                  <ButtonLoader loading={actionKey === `hosts:${p.id}`} loadingLabel="Saving…">
+                                    Ignore Hosts
+                                  </ButtonLoader>
                                 </button>
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `archive:${p.id}`}
                                   onClick={async () => {
-                                    await api.request(`/v1/workspaces/${activeWs}/projects/${p.id}`, {
-                                      method: 'PATCH',
-                                      body: JSON.stringify({ archived: true }),
-                                    });
-                                    setInfo(`Archived ${p.name}.`);
-                                    await loadWorkspaceData(activeWs);
+                                    setError(null);
+                                    setActionKey(`archive:${p.id}`);
+                                    try {
+                                      await api.request(`/v1/workspaces/${activeWs}/projects/${p.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ archived: true }),
+                                      });
+                                      setInfo(`Archived ${p.name}.`);
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to archive project.');
+                                    } finally {
+                                      setActionKey(null);
+                                    }
                                   }}
                                 >
-                                  Archive
+                                  <ButtonLoader loading={actionKey === `archive:${p.id}`} loadingLabel="Archiving…">
+                                    Archive
+                                  </ButtonLoader>
                                 </button>
                               </td>
                             </tr>
@@ -1548,6 +1709,83 @@ export function App() {
                         </tbody>
                       </table>
                     </div>
+
+                    {stagingAuthPid && (
+                      <div className="card" style={{ marginTop: 14, background: 'var(--bg-subtle)' }}>
+                        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                          <strong>
+                            Encrypted Staging Auth ({projects.find((pr) => pr.id === stagingAuthPid)?.name ?? 'Project'})
+                          </strong>
+                          <button type="button" className="secondary sm" onClick={() => setStagingAuthPid(null)}>
+                            Close
+                          </button>
+                        </div>
+                        <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0 }}>
+                          Credentials are AES-256-GCM encrypted at rest and sent strictly to this project&apos;s site
+                          origin only.
+                        </p>
+                        <form
+                          className="row"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setError(null);
+                            setActionKey(`authSave:${stagingAuthPid}`);
+                            try {
+                              const payload: {
+                                authHeaders?: Record<string, string>;
+                                authCookies?: Array<{ name: string; value: string; path?: string }>;
+                              } = {};
+                              if (stagingHeaderKey.trim() && stagingHeaderVal.trim()) {
+                                payload.authHeaders = { [stagingHeaderKey.trim()]: stagingHeaderVal.trim() };
+                              }
+                              if (stagingCookieName.trim() && stagingCookieVal.trim()) {
+                                payload.authCookies = [
+                                  { name: stagingCookieName.trim(), value: stagingCookieVal.trim(), path: '/' },
+                                ];
+                              }
+                              await api.request(`/v1/workspaces/${activeWs}/projects/${stagingAuthPid}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify(payload),
+                              });
+                              setInfo('Encrypted staging credentials saved for this project.');
+                              setStagingAuthPid(null);
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to save staging credentials.',
+                              );
+                            } finally {
+                              setActionKey(null);
+                            }
+                          }}
+                        >
+                          <input
+                            placeholder="Header name (e.g. Authorization)"
+                            value={stagingHeaderKey}
+                            onChange={(e) => setStagingHeaderKey(e.target.value)}
+                          />
+                          <input
+                            placeholder="Header value (e.g. Bearer ...)"
+                            value={stagingHeaderVal}
+                            onChange={(e) => setStagingHeaderVal(e.target.value)}
+                          />
+                          <input
+                            placeholder="Cookie name (optional)"
+                            value={stagingCookieName}
+                            onChange={(e) => setStagingCookieName(e.target.value)}
+                          />
+                          <input
+                            placeholder="Cookie value (optional)"
+                            value={stagingCookieVal}
+                            onChange={(e) => setStagingCookieVal(e.target.value)}
+                          />
+                          <button type="submit" className="primary sm" disabled={actionKey === `authSave:${stagingAuthPid}`}>
+                            <ButtonLoader loading={actionKey === `authSave:${stagingAuthPid}`} loadingLabel="Encrypting…">
+                              Save Staging Auth
+                            </ButtonLoader>
+                          </button>
+                        </form>
+                      </div>
+                    )}
                   </div>
 
                   <div className="card" style={{ marginBottom: 18 }}>
@@ -1565,7 +1803,11 @@ export function App() {
                         onChange={(e) => setSitemapUrl(e.target.value)}
                         required
                       />
-                      <button type="submit" className="primary" disabled={busy}>Import up to 25 Pages</button>
+                      <button type="submit" className="primary" disabled={busy}>
+                        <ButtonLoader loading={busy} loadingLabel="Importing sitemap…">
+                          Import up to 25 Pages
+                        </ButtonLoader>
+                      </button>
                     </form>
                   </div>
 
@@ -1624,7 +1866,11 @@ export function App() {
                           <input type="checkbox" checked={authorizedTarget} onChange={(e) => setAuthorizedTarget(e.target.checked)} />
                           <span>I own or am authorized to monitor this target</span>
                         </label>
-                        <button type="submit" className="primary" disabled={busy}>Add &amp; Capture Baseline</button>
+                        <button type="submit" className="primary" disabled={busy}>
+                          <ButtonLoader loading={busy} loadingLabel="Adding & capturing…">
+                            Add &amp; Capture Baseline
+                          </ButtonLoader>
+                        </button>
                       </div>
                     </form>
 
@@ -1721,26 +1967,48 @@ export function App() {
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `run:${pg.id}`}
                                   onClick={async () => {
-                                    await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}/checks`, { method: 'POST' });
-                                    setInfo(`Check queued for ${pg.url}`);
-                                    await loadWorkspaceData(activeWs);
+                                    setError(null);
+                                    setActionKey(`run:${pg.id}`);
+                                    try {
+                                      await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}/checks`, { method: 'POST' });
+                                      setInfo(`Check queued for ${pg.url}`);
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to queue page check.');
+                                    } finally {
+                                      setActionKey(null);
+                                    }
                                   }}
                                 >
-                                  Run Check
+                                  <ButtonLoader loading={actionKey === `run:${pg.id}`} loadingLabel="Queuing…">
+                                    Run Check
+                                  </ButtonLoader>
                                 </button>
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `toggle:${pg.id}`}
                                   onClick={async () => {
-                                    await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, {
-                                      method: 'PATCH',
-                                      body: JSON.stringify({ enabled: !pg.enabled }),
-                                    });
-                                    await loadWorkspaceData(activeWs);
+                                    setError(null);
+                                    setActionKey(`toggle:${pg.id}`);
+                                    try {
+                                      await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ enabled: !pg.enabled }),
+                                      });
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to update page status.');
+                                    } finally {
+                                      setActionKey(null);
+                                    }
                                   }}
                                 >
-                                  {pg.enabled ? 'Pause' : 'Resume'}
+                                  <ButtonLoader loading={actionKey === `toggle:${pg.id}`} loadingLabel="Updating…">
+                                    {pg.enabled ? 'Pause' : 'Resume'}
+                                  </ButtonLoader>
                                 </button>
                                 <button
                                   type="button"
@@ -1757,13 +2025,24 @@ export function App() {
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `del:${pg.id}`}
                                   onClick={async () => {
-                                    await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, { method: 'DELETE' });
-                                    setInfo(`Deleted ${pg.url}`);
-                                    await loadWorkspaceData(activeWs);
+                                    setError(null);
+                                    setActionKey(`del:${pg.id}`);
+                                    try {
+                                      await api.request(`/v1/workspaces/${activeWs}/pages/${pg.id}`, { method: 'DELETE' });
+                                      setInfo(`Deleted ${pg.url}`);
+                                      await loadWorkspaceData(activeWs);
+                                    } catch (err: unknown) {
+                                      setError(err instanceof Error ? err.message : 'Unable to delete monitored page.');
+                                    } finally {
+                                      setActionKey(null);
+                                    }
                                   }}
                                 >
-                                  Delete
+                                  <ButtonLoader loading={actionKey === `del:${pg.id}`} loadingLabel="Deleting…">
+                                    Delete
+                                  </ButtonLoader>
                                 </button>
                               </td>
                             </tr>
@@ -1799,9 +2078,17 @@ export function App() {
                             return (
                               <tr key={r.id}>
                                 <td>
-                                  <span className={`badge ${st.tone}`}>
+                                  <span
+                                    className={`badge ${st.tone}`}
+                                    title={r.status === 'failed' ? humanizeRunFailureCode(r.failure_code) : undefined}
+                                  >
                                     {st.label}
                                   </span>
+                                  {r.status === 'failed' && r.failure_code && (
+                                    <div style={{ fontSize: 11.5, color: 'var(--danger)', marginTop: 4 }}>
+                                      {humanizeRunFailureCode(r.failure_code)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td>{r.trigger_source}</td>
                                 <td>{r.diagnostics?.loadTimeMs ? `${r.diagnostics.loadTimeMs} ms` : '—'}</td>
@@ -1830,6 +2117,7 @@ export function App() {
                         runId={selectedRunId}
                         runStatus={selectedRun?.status}
                         failureCode={selectedRun?.failure_code}
+                        loading={loadingDiff}
                         diffs={diffs}
                         diagnostics={selectedRun?.diagnostics}
                         onAddMaskSelector={
@@ -1873,14 +2161,38 @@ export function App() {
                           </div>
                           <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>{inc.summary}</p>
                           <div className="row">
-                            <button type="button" className="secondary sm" onClick={() => void handleIncidentAction(inc, 'ack')}>
-                              Acknowledge
+                            <button
+                              type="button"
+                              className="secondary sm"
+                              disabled={actionKey === `inc:${inc.id}:ack`}
+                              onClick={() => void handleIncidentAction(inc, 'ack')}
+                            >
+                              <ButtonLoader loading={actionKey === `inc:${inc.id}:ack`} loadingLabel="Saving…">
+                                Acknowledge
+                              </ButtonLoader>
                             </button>
-                            <button type="button" className="secondary sm" onClick={() => void handleIncidentAction(inc, 'mark-fixed')}>
-                              Mark Fixed
+                            <button
+                              type="button"
+                              className="secondary sm"
+                              disabled={actionKey === `inc:${inc.id}:mark-fixed`}
+                              onClick={() => void handleIncidentAction(inc, 'mark-fixed')}
+                            >
+                              <ButtonLoader loading={actionKey === `inc:${inc.id}:mark-fixed`} loadingLabel="Updating…">
+                                Mark Fixed
+                              </ButtonLoader>
                             </button>
-                            <button type="button" className="primary sm" onClick={() => void handleIncidentAction(inc, 'approve-baseline')}>
-                              Approve New Baseline
+                            <button
+                              type="button"
+                              className="primary sm"
+                              disabled={actionKey === `inc:${inc.id}:approve-baseline`}
+                              onClick={() => void handleIncidentAction(inc, 'approve-baseline')}
+                            >
+                              <ButtonLoader
+                                loading={actionKey === `inc:${inc.id}:approve-baseline`}
+                                loadingLabel="Approving…"
+                              >
+                                Approve New Baseline
+                              </ButtonLoader>
                             </button>
                           </div>
                         </div>
@@ -1906,7 +2218,11 @@ export function App() {
                       onChange={(e) => setChanTarget(e.target.value)}
                       required
                     />
-                    <button type="submit" className="primary" disabled={busy}>Add Channel</button>
+                    <button type="submit" className="primary" disabled={busy}>
+                      <ButtonLoader loading={busy} loadingLabel="Saving channel…">
+                        Add Channel
+                      </ButtonLoader>
+                    </button>
                   </form>
                   <div className="table-wrap">
                     <table>
@@ -1928,12 +2244,23 @@ export function App() {
                               <button
                                 type="button"
                                 className="secondary sm"
+                                disabled={actionKey === `chanDel:${c.id}`}
                                 onClick={async () => {
-                                  await api.request(`/v1/workspaces/${activeWs}/channels/${c.id}`, { method: 'DELETE' });
-                                  await loadWorkspaceData(activeWs);
+                                  setError(null);
+                                  setActionKey(`chanDel:${c.id}`);
+                                  try {
+                                    await api.request(`/v1/workspaces/${activeWs}/channels/${c.id}`, { method: 'DELETE' });
+                                    await loadWorkspaceData(activeWs);
+                                  } catch (err: unknown) {
+                                    setError(err instanceof Error ? err.message : 'Unable to remove alert channel');
+                                  } finally {
+                                    setActionKey(null);
+                                  }
                                 }}
                               >
-                                Remove
+                                <ButtonLoader loading={actionKey === `chanDel:${c.id}`} loadingLabel="Removing…">
+                                  Remove
+                                </ButtonLoader>
                               </button>
                             </td>
                           </tr>
@@ -1957,7 +2284,11 @@ export function App() {
                       ))}
                     </select>
                     <input placeholder="Webhook name (e.g. Production Deploy)" value={hookName} onChange={(e) => setHookName(e.target.value)} required />
-                    <button type="submit" className="primary" disabled={busy}>Create Webhook</button>
+                    <button type="submit" className="primary" disabled={busy}>
+                      <ButtonLoader loading={busy} loadingLabel="Creating webhook…">
+                        Create Webhook
+                      </ButtonLoader>
+                    </button>
                   </form>
 
                   {newWebhookUrl && (
@@ -1989,12 +2320,23 @@ export function App() {
                               <button
                                 type="button"
                                 className="secondary sm"
+                                disabled={actionKey === `hookRevoke:${w.id}`}
                                 onClick={async () => {
-                                  await api.request(`/v1/workspaces/${activeWs}/webhooks/${w.id}`, { method: 'DELETE' });
-                                  await loadWorkspaceData(activeWs);
+                                  setError(null);
+                                  setActionKey(`hookRevoke:${w.id}`);
+                                  try {
+                                    await api.request(`/v1/workspaces/${activeWs}/webhooks/${w.id}`, { method: 'DELETE' });
+                                    await loadWorkspaceData(activeWs);
+                                  } catch (err: unknown) {
+                                    setError(err instanceof Error ? err.message : 'Unable to revoke webhook');
+                                  } finally {
+                                    setActionKey(null);
+                                  }
                                 }}
                               >
-                                Revoke
+                                <ButtonLoader loading={actionKey === `hookRevoke:${w.id}`} loadingLabel="Revoking…">
+                                  Revoke
+                                </ButtonLoader>
                               </button>
                             </td>
                           </tr>
@@ -2047,10 +2389,10 @@ export function App() {
                         <button
                           type="button"
                           className="secondary sm"
-                          disabled={busy}
+                          disabled={actionKey === 'dodoPortal'}
                           onClick={async () => {
                             setError(null);
-                            setBusy(true);
+                            setActionKey('dodoPortal');
                             try {
                               const portal = await api.request<{ link: string }>(
                                 `/v1/workspaces/${activeWs}/billing/dodo/portal`,
@@ -2063,11 +2405,13 @@ export function App() {
                             } catch (err: unknown) {
                               setError(err instanceof Error ? err.message : 'Unable to open USD billing portal');
                             } finally {
-                              setBusy(false);
+                              setActionKey(null);
                             }
                           }}
                         >
-                          Manage USD Subscription (Billing Portal)
+                          <ButtonLoader loading={actionKey === 'dodoPortal'} loadingLabel="Opening portal…">
+                            Manage USD Subscription (Billing Portal)
+                          </ButtonLoader>
                         </button>
                       )}
                     </div>
@@ -2110,11 +2454,11 @@ export function App() {
                                 <button
                                   type="button"
                                   className="primary sm"
-                                  disabled={busy || !billing?.dodoConfigured}
+                                  disabled={actionKey === `dodo:${p.key}` || !billing?.dodoConfigured}
                                   title={!billing?.dodoConfigured ? 'Dodo USD checkout not enabled on demo tier' : undefined}
                                   onClick={async () => {
                                     setError(null);
-                                    setBusy(true);
+                                    setActionKey(`dodo:${p.key}`);
                                     try {
                                       const res = await api.request<{ sessionId: string; checkoutUrl: string }>(
                                         `/v1/workspaces/${activeWs}/billing/dodo/checkout`,
@@ -2127,11 +2471,13 @@ export function App() {
                                     } catch (err: unknown) {
                                       setError(err instanceof Error ? err.message : 'Unable to start Dodo checkout');
                                     } finally {
-                                      setBusy(false);
+                                      setActionKey(null);
                                     }
                                   }}
                                 >
-                                  Pay in USD (Dodo Payments)
+                                  <ButtonLoader loading={actionKey === `dodo:${p.key}`} loadingLabel="Redirecting…">
+                                    Pay in USD (Dodo Payments)
+                                  </ButtonLoader>
                                 </button>
                               )}
                               <button
@@ -2143,16 +2489,19 @@ export function App() {
                                   if (p.key !== 'starter') void handleRazorpayUpgrade(p.key);
                                 }}
                               >
-                                {isCurrent ? 'Current Plan' : 'Pay in INR (Razorpay Pass)'}
+                                <ButtonLoader loading={busy} loadingLabel="Opening…">
+                                  {isCurrent ? 'Current Plan' : 'Pay in INR (Razorpay Pass)'}
+                                </ButtonLoader>
                               </button>
                               {p.key !== 'starter' && !isCurrent && (
                                 <button
                                   type="button"
                                   className="secondary sm"
-                                  disabled={busy || !billing?.razorpayConfigured}
+                                  disabled={actionKey === `sub:${p.key}` || !billing?.razorpayConfigured}
                                   title={!billing?.razorpayConfigured ? 'Monthly auto-billing not enabled on demo tier' : undefined}
                                   onClick={async () => {
                                     setError(null);
+                                    setActionKey(`sub:${p.key}`);
                                     try {
                                       const sub = await api.request<{ shortUrl?: string | null; subscriptionId: string }>(
                                         `/v1/workspaces/${activeWs}/billing/subscribe`,
@@ -2165,10 +2514,14 @@ export function App() {
                                       await loadWorkspaceData(activeWs);
                                     } catch (err: unknown) {
                                       setError(err instanceof Error ? err.message : 'Subscription failed');
+                                    } finally {
+                                      setActionKey(null);
                                     }
                                   }}
                                 >
-                                  Subscribe Monthly
+                                  <ButtonLoader loading={actionKey === `sub:${p.key}`} loadingLabel="Subscribing…">
+                                    Subscribe Monthly
+                                  </ButtonLoader>
                                 </button>
                               )}
                             </div>
@@ -2185,6 +2538,7 @@ export function App() {
                       onSubmit={async (e) => {
                         e.preventDefault();
                         setError(null);
+                        setActionKey('billingProfile');
                         try {
                           await api.request(`/v1/workspaces/${activeWs}/billing/profile`, {
                             method: 'POST',
@@ -2197,6 +2551,8 @@ export function App() {
                           await loadWorkspaceData(activeWs);
                         } catch (err: unknown) {
                           setError(err instanceof Error ? err.message : 'Failed to save billing profile');
+                        } finally {
+                          setActionKey(null);
                         }
                       }}
                     >
@@ -2213,8 +2569,10 @@ export function App() {
                         required
                         minLength={2}
                       />
-                      <button type="submit" className="secondary" disabled={busy}>
-                        Save Billing Profile
+                      <button type="submit" className="secondary" disabled={actionKey === 'billingProfile'}>
+                        <ButtonLoader loading={actionKey === 'billingProfile'} loadingLabel="Saving profile…">
+                          Save Billing Profile
+                        </ButtonLoader>
                       </button>
                     </form>
                   </div>
@@ -2267,6 +2625,7 @@ export function App() {
                       onSubmit={async (e) => {
                         e.preventDefault();
                         setError(null);
+                        setActionKey('addMember');
                         try {
                           await api.request(`/v1/workspaces/${activeWs}/members`, {
                             method: 'POST',
@@ -2277,6 +2636,8 @@ export function App() {
                           await loadWorkspaceData(activeWs);
                         } catch (err: unknown) {
                           setError(err instanceof Error ? err.message : 'Failed to add member');
+                        } finally {
+                          setActionKey(null);
                         }
                       }}
                     >
@@ -2295,8 +2656,10 @@ export function App() {
                         <option value="admin">admin</option>
                         <option value="owner">owner</option>
                       </select>
-                      <button type="submit" className="primary" disabled={busy}>
-                        Add Member
+                      <button type="submit" className="primary" disabled={actionKey === 'addMember'}>
+                        <ButtonLoader loading={actionKey === 'addMember'} loadingLabel="Inviting…">
+                          Add Member
+                        </ButtonLoader>
                       </button>
                     </form>
                     <div className="table-wrap">
@@ -2339,8 +2702,10 @@ export function App() {
                                 <button
                                   type="button"
                                   className="secondary sm"
+                                  disabled={actionKey === `memberDel:${m.user_id}`}
                                   onClick={async () => {
                                     setError(null);
+                                    setActionKey(`memberDel:${m.user_id}`);
                                     try {
                                       await api.request(`/v1/workspaces/${activeWs}/members/${m.user_id}`, {
                                         method: 'DELETE',
@@ -2348,10 +2713,14 @@ export function App() {
                                       await loadWorkspaceData(activeWs);
                                     } catch (err: unknown) {
                                       setError(err instanceof Error ? err.message : 'Remove failed');
+                                    } finally {
+                                      setActionKey(null);
                                     }
                                   }}
                                 >
-                                  Remove
+                                  <ButtonLoader loading={actionKey === `memberDel:${m.user_id}`} loadingLabel="Removing…">
+                                    Remove
+                                  </ButtonLoader>
                                 </button>
                               </td>
                             </tr>
